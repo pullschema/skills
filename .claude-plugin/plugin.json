@@ -1,0 +1,13 @@
+{
+  "name": "pullschema",
+  "description": "Completes a Pull Schema data model's documentation by reading the source code: accepted values, when columns are filled, what NULL means, personal data, implicit foreign keys — never erasing what the DBA wrote, with file:line evidence for every statement.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Pull Schema",
+    "url": "https://pullschema.com"
+  },
+  "homepage": "https://pullschema.com/en/ajuda/documentar-pelo-codigo",
+  "repository": "https://github.com/pullschema/skills",
+  "license": "MIT",
+  "keywords": ["data-dictionary", "database", "documentation", "data-modeling", "lgpd", "dba"]
+}
