@@ -21,6 +21,17 @@ O trabalho é juntar as duas metades: **a documentação que já existe é a bas
 
 A tentação a evitar é a de soar completo. Um dicionário com dez afirmações certas vale mais que um com trinta, das quais cinco são palpite — porque o leitor não sabe quais são as cinco.
 
+## Com o conector do Pull Schema, sem arquivo
+
+Se as ferramentas `pullschema` estiverem disponíveis nesta conversa (o conector para agentes do Pull Schema, plano Profissional para cima), use-as no lugar dos arquivos — é o mesmo trabalho, ligado ao modelo de agora:
+
+- `listar_modelos` → o id do modelo; `cobertura_do_modelo` no lugar do `extrair.py --lista`; `ficha_das_tabelas` (até 15 por chamada) no lugar do `extrair.py --tabelas`.
+- Escreva o complemento como abaixo e mande para `previa_documentacao`: ela devolve o que entraria e a `marca`. Depois, `gravar_documentacao` com o mesmo complemento e a marca, no lugar do `aplicar.py`.
+- As regras são as mesmas do `aplicar.py`, aplicadas pelo servidor. Correções nunca são aplicadas pelo agente: elas, as perguntas e os achados ficam para o DBA revisar no próprio modelo (⇩ Importar doc › Do agente). Diga isso à pessoa ao entregar.
+- Se a gravação responder que a documentação mudou depois da prévia, refaça a prévia e grave com a marca nova.
+
+Sem as ferramentas, siga o fluxo com arquivos abaixo — ele continua grátis em qualquer plano.
+
 ## O fluxo
 
 Os scripts estão em `scripts/` ao lado deste arquivo. São Python 3 só com a biblioteca padrão.
