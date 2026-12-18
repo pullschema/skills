@@ -98,6 +98,22 @@ def corta(txt, n=400):
     return txt if len(txt) <= n else txt[: n - 1] + "…"
 
 
+# description_origin: de onde veio o texto. Só o de máquina ganha marca, e FORA do texto (ele é copiado
+# para o texto_atual); sem o campo, desconhecida, que conta como do DBA. Texto de IA se corrige com
+# "corrigir" sem a pessoa marcar.
+MARCA_ORIGEM = {"ia": "escrita pela IA do Pull Schema", "agente": "escrita por um agente de IA"}
+
+
+def de_maquina(o):
+    return not vazio(o.get("description")) and o.get("description_origin") in MARCA_ORIGEM
+
+
+def rotulo_desc(o):
+    if de_maquina(o):
+        return f"Descrição atual ({MARCA_ORIGEM[o['description_origin']]} — corrigível):"
+    return "Descrição atual:"
+
+
 def lista(d):
     ents = d.get("entities", [])
     visiveis = [e for e in ents if e.get("dd_visible", 1)]
@@ -183,7 +199,7 @@ def ficha(d, pedidas, corpo=4000):
             # só a que tem descrição: "Completo" e "Main" agrupam tudo e não dizem nada do módulo
             if sa and not vazio(sa.get("description")):
                 print(f"\nSubject Area «{sa.get('name')}»: {corta(sa['description'], 500)}")
-        print(f"\nDescrição atual: {corta(e['description'], 800) if not vazio(e.get('description')) else '(vazia)'}")
+        print(f"\n{rotulo_desc(e)} {corta(e['description'], 800) if not vazio(e.get('description')) else '(vazia)'}")
         if not vazio(e.get("physical_comment")):
             print(f"Comentário físico: {corta(e['physical_comment'])}")
         print("\n| coluna | tipo | nulo | default | chave | lógico | LGPD | descrição atual |")
@@ -202,6 +218,8 @@ def ficha(d, pedidas, corpo=4000):
             if lgpd == "nenhum":
                 lgpd = ""
             desc = corta(a["description"], 300) if not vazio(a.get("description")) else ""
+            if de_maquina(a):
+                ch.append("desc. de IA")
             tipo = a.get("resolved_type") or a.get("physical_type_override") or ""
             dflt = a.get("default_value_own") or a.get("default_value") or ""
             if a.get("check_rule"):
@@ -261,7 +279,7 @@ def ficha_rotinas(d, pedidas, corpo):
             meta.append(f"retorna: {r['returns_type']}")
         if meta:
             print(" · ".join(meta))
-        print(f"\nDescrição atual: {corta(r['description'], 800) if not vazio(r.get('description')) else '(vazia)'}")
+        print(f"\n{rotulo_desc(r)} {corta(r['description'], 800) if not vazio(r.get('description')) else '(vazia)'}")
         b = str(r.get("body") or "").replace("\r\n", "\n").strip()
         if b:
             if len(b) > corpo:

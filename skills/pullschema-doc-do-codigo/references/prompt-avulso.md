@@ -26,6 +26,9 @@ REGRA PRINCIPAL — o que já está escrito é do DBA e não se apaga.
   (acao "complementar"); não reescreva por estilo.
 - Descrição que o código PROVA estar errada: proponha (acao "corrigir"),
   copiando o texto atual em "texto_atual" e citando a evidência.
+  Texto com "description_origin": "ia" ou "agente" no arquivo foi escrito
+  por IA: a correção dele entra sem o DBA marcar (se "texto_atual" conferir);
+  o do DBA, ou sem esse campo, só com a marcação dele.
 - Se o código não diz nada sobre uma coluna, não a liste.
 - Toda afirmação precisa de evidência "arquivo:linha". Sem evidência, não
   escreva; se for palpite, marque confianca "baixa" (vira pergunta ao DBA).

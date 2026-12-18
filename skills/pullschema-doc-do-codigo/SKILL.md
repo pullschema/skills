@@ -16,6 +16,7 @@ O trabalho é juntar as duas metades: **a documentação que já existe é a bas
 - Campo vazio: preencha (`acao: preencher`). Preencher **só escreve em campo vazio**: num campo com texto, o script não grava e o item vira proposta no relatório.
 - Campo com texto: **complemente** com o que o código acrescenta. Não reescreva para "melhorar o estilo" — isso troca a voz do DBA pela sua e o faz revisar o que já tinha revisado.
 - Texto que o código **prova** estar errado: proponha a correção (`acao: corrigir`), citando o texto atual e a evidência. O script não aplica correção sem o DBA pedir; ela vira um item do relatório.
+- A exceção é o texto que o modelo registra como **escrito por IA** — a ficha diz "Descrição atual (escrita pela IA… — corrigível)" e, na tabela de colunas, `desc. de IA` em "chave". Esse texto não tem a palavra de ninguém: a correção que o código prova entra sem o DBA marcar, desde que o `texto_atual` confira. A marca fica fora do texto; copie o `texto_atual` sem ela. Texto sem marca (do DBA ou de origem desconhecida) segue protegido.
 - Toda afirmação precisa de evidência no código (`arquivo:linha`). Sem evidência, não escreva — ou marque `confianca: baixa`, e ela vira pergunta ao DBA em vez de entrar no modelo.
 - Se o código não diz nada sobre uma coluna, **não diga nada** (`acao: manter`, ou simplesmente não a liste). "Propósito não identificado no código" é ruído no dicionário.
 
@@ -93,7 +94,7 @@ Um arquivo `complemento.json` no formato descrito em `references/complemento.md`
 python3 scripts/aplicar.py MODELO.pullschema.json complemento.json --nome "Nome do modelo (doc do código)"
 ```
 
-Gera `MODELO.completado.pullschema.json` e `relatorio-revisao.md`. As regras de preservação estão no script, não na sua memória: preencher só escreve em campo vazio (em campo com texto vira proposta), complemento vira parágrafo novo, correção só com `--aceitar-correcoes`, confiança baixa não entra, nome lógico só onde ainda é igual ao físico, LGPD só onde está "nenhum", tabela/coluna/rotina inexistente ou oculta é recusada. O nome casa sem olhar espaço nas pontas e, no SQL Server, sem olhar maiúsculas; o nome gravado continua o do modelo. Rodar de novo não duplica.
+Gera `MODELO.completado.pullschema.json` e `relatorio-revisao.md`. As regras de preservação estão no script, não na sua memória: preencher só escreve em campo vazio (em campo com texto vira proposta), complemento vira parágrafo novo, correção só com `--aceitar-correcoes` (salvo sobre texto escrito por IA, que entra se o `texto_atual` conferir), confiança baixa não entra, nome lógico só onde ainda é igual ao físico, LGPD só onde está "nenhum", tabela/coluna/rotina inexistente ou oculta é recusada. O nome casa sem olhar espaço nas pontas e, no SQL Server, sem olhar maiúsculas; o nome gravado continua o do modelo. Rodar de novo não duplica.
 
 Se sair com recusas (código de saída 2), é porque o complemento cita algo que não existe no modelo — corrija o nome e rode de novo. Não "conserte" a recusa inventando a tabela.
 

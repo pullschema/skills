@@ -41,6 +41,9 @@ import sys
 
 CLASSES_LGPD = {"nenhum", "identificador", "quase_identificador", "sensivel", "financeiro", "segredo_negocio"}
 ACOES = {"preencher", "complementar", "corrigir", "manter"}
+# description_origin do modelo: dba (uma pessoa), ia (a IA do Pull Schema), agente (skill,
+# Importar doc, MCP); sem o campo = desconhecida, tratada como do DBA.
+ORIGENS_MAQUINA = {"ia", "agente"}
 CONFIANCAS = {"alta", "media", "baixa"}
 TETO_DESCRICAO = 4000
 ROTULO_VALORES = "Valores aceitos:"
@@ -142,8 +145,8 @@ class Relatorio:
         return "\n".join(L) + "\n"
 
 
-def mesclar_descricao(atual, prop, alvo, conf, rel, args):
-    """Devolve o novo texto (ou o atual, se nada muda)."""
+def mesclar_descricao(atual, prop, alvo, conf, rel, args, origem=None):
+    """Devolve o novo texto (ou o atual, se nada muda). `origem` é o description_origin do objeto."""
     if not prop:
         return atual
     acao = prop.get("acao", "complementar")
@@ -162,14 +165,18 @@ def mesclar_descricao(atual, prop, alvo, conf, rel, args):
         if vazio(atual):
             rel.aplicados.append((alvo, "descrição", texto))
             return texto
-        if not args.aceitar_correcoes:
+        confere = norm(prop.get("texto_atual")) == norm(atual)
+        # texto escrito por IA (nossa ou de um agente) se corrige sem marcar; o do DBA, nunca
+        de_maquina = origem in ORIGENS_MAQUINA and confere
+        if not args.aceitar_correcoes and not de_maquina:
             rel.propostas.append((alvo, "correção da descrição atual (use --aceitar-correcoes para aplicar)", texto))
             return atual
-        if norm(prop.get("texto_atual")) != norm(atual):
+        if not confere:
             rel.propostas.append((alvo, "correção NÃO aplicada: a descrição mudou desde a leitura "
                                         "(texto_atual não confere)", texto))
             return atual
-        rel.aplicados.append((alvo, "descrição (corrigida)", texto))
+        rel.aplicados.append((alvo, "descrição (corrigida; o texto era de IA)" if de_maquina and not args.aceitar_correcoes
+                              else "descrição (corrigida)", texto))
         return texto
     # preencher / complementar
     if vazio(atual):
@@ -223,6 +230,18 @@ def linha_da_rotina(campo, v):
     return f"{rotulo} " + ", ".join(nomes) + "." if nomes else ""
 
 
+def origem_depois(antes, novo, origem):
+    """A origem da descrição depois da mescla. Texto do DBA com um parágrafo do agente
+    acrescentado continua do DBA — senão a próxima leitura poderia trocá-lo inteiro."""
+    if novo == antes:
+        return origem
+    if vazio(antes):
+        return "agente"
+    if norm(novo).startswith(norm(antes)):            # complemento ou linha rotulada
+        return "agente" if origem in ORIGENS_MAQUINA else origem
+    return "agente"                                   # correção: o texto inteiro é outro
+
+
 def acrescentar_linha(novo, linha, rotulo, campo_rel, alvo, conf, rel, args):
     """Põe a linha rotulada no fim da descrição — uma vez só, como os valores aceitos."""
     if conf == "baixa" and not args.incluir_baixa:
@@ -242,7 +261,7 @@ def aplicar_rotina(r, rt, alvo, rel, args):
         rel.avisos.append(f"`{alvo}`: confiança {conf!r} desconhecida, tratada como média")
         conf = "media"
     antes = r.get("description")
-    novo = mesclar_descricao(antes, rt.get("descricao"), alvo, conf, rel, args)
+    novo = mesclar_descricao(antes, rt.get("descricao"), alvo, conf, rel, args, r.get("description_origin"))
     for campo, rotulo, campo_rel in LINHAS_ROTINA:
         linha = linha_da_rotina(campo, rt.get(campo))
         if linha:
@@ -250,6 +269,7 @@ def aplicar_rotina(r, rt, alvo, rel, args):
     if novo != antes:
         if len(novo) > TETO_DESCRICAO:
             rel.avisos.append(f"`{alvo}`: descrição com {len(novo)} caracteres — longa para um dicionário")
+        r["description_origin"] = origem_depois(antes, novo, r.get("description_origin"))
         r["description"] = novo
 
 
@@ -260,7 +280,7 @@ def aplicar_coluna(e, a, c, rel, args, trad):
         rel.avisos.append(f"`{alvo}`: confiança {conf!r} desconhecida, tratada como média")
         conf = "media"
     antes = a.get("description")
-    novo = mesclar_descricao(antes, c.get("descricao"), alvo, conf, rel, args)
+    novo = mesclar_descricao(antes, c.get("descricao"), alvo, conf, rel, args, a.get("description_origin"))
     if c.get("valores"):
         linha = linha_de_valores(c["valores"])
         if linha:
@@ -275,6 +295,7 @@ def aplicar_coluna(e, a, c, rel, args, trad):
     if novo != antes:
         if len(novo) > TETO_DESCRICAO:
             rel.avisos.append(f"`{alvo}`: descrição com {len(novo)} caracteres — longa para um dicionário")
+        a["description_origin"] = origem_depois(antes, novo, a.get("description_origin"))
         a["description"] = novo
         if ("attribute", e["physical_name"], a["physical_name"]) in trad:
             rel.traducoes.add(alvo)
@@ -376,7 +397,9 @@ def main():
             continue
         conf = t.get("confianca", "media")
         antes = e.get("description")
-        e["description"] = mesclar_descricao(antes, t.get("descricao"), nome, conf, rel, args)
+        e["description"] = mesclar_descricao(antes, t.get("descricao"), nome, conf, rel, args, e.get("description_origin"))
+        if e["description"] != antes:
+            e["description_origin"] = origem_depois(antes, e["description"], e.get("description_origin"))
         if e["description"] != antes and ("entity", e["physical_name"]) in trad:
             rel.traducoes.add(nome)
         nl = (t.get("nome_logico") or "").strip()
