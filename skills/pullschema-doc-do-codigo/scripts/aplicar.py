@@ -329,6 +329,15 @@ def aplicar_coluna(e, a, c, rel, args, trad):
             rel.propostas.append((alvo, f"classe LGPD já definida ({a['personal_data_class']}); o código sugere outra", classe))
 
 
+def mesmo_modelo(do_complemento, do_arquivo):
+    """O nome do modelo no complemento confere com o do arquivo? Sem caixa e sem espaço nas pontas, e um pode começar
+    pelo outro: o --nome deste script acrescenta ao nome ("WBC" → "WBC (teste A-b)"), e o par seguinte, que é certo,
+    avisava "modelo trocado". Mesma regra do ImportarDocumentacao::mesmoModelo()."""
+    a = str(do_complemento or "").strip().casefold()
+    b = str(do_arquivo or "").strip().casefold()
+    return a == b or (a != "" and b != "" and (a.startswith(b) or b.startswith(a)))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("modelo")
@@ -357,7 +366,7 @@ def main():
     relpath = args.relatorio or os.path.join(os.path.dirname(saida) or ".", "relatorio-revisao.md")
     rel = Relatorio()
 
-    if comp.get("modelo") and comp["modelo"] != d["model"].get("name"):
+    if comp.get("modelo") and not mesmo_modelo(comp["modelo"], d["model"].get("name")):
         rel.avisos.append(f"o complemento diz ser do modelo {comp['modelo']!r}, e o arquivo é "
                           f"{d['model'].get('name')!r} — confira se é o par certo")
 
