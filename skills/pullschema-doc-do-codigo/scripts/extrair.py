@@ -157,12 +157,17 @@ def ficha(d, pedidas, corpo=4000):
     for e in ents:
         por_nome.setdefault(chave(e), e)
         por_nome.setdefault(e["physical_name"], e)
+    # sem caixa e sem o espaço do fim: o nome como se digita na linha de comando (o exato vem antes, acima)
+    folga = {}
+    for e in ents:
+        folga.setdefault(chave(e).rstrip().casefold(), e)
+        folga.setdefault(e["physical_name"].rstrip().casefold(), e)
     if pedidas == ["*"]:
         alvo = [e for e in ents if e.get("dd_visible", 1)]
     else:
         alvo, faltam, ocultas = [], [], []
         for p in pedidas:
-            e = por_nome.get(p)
+            e = por_nome.get(p) or folga.get(p.rstrip().casefold())
             if e is None:
                 faltam.append(p)
             elif not e.get("dd_visible", 1):
