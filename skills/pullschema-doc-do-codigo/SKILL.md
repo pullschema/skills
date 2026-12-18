@@ -1,6 +1,6 @@
 ---
 name: pullschema-doc-do-codigo
-description: Completa a documentação de um modelo de dados do Pull Schema (arquivo .pullschema.json ou .ersetorial.json exportado) lendo o código-fonte do sistema que usa aquele banco — o que cada tabela e coluna significa no negócio, os valores aceitos e o que cada um quer dizer, quando uma coluna é preenchida, o que o nulo significa, dados pessoais (LGPD), FKs que o banco não declara — sem apagar nada do que o DBA já escreveu, e devolve um .pullschema.json pronto para reimportar mais um relatório de revisão com a evidência de cada afirmação. Use sempre que houver um modelo exportado do Pull Schema e o código de um sistema e a pessoa quiser documentar, enriquecer, revisar ou conferir o dicionário de dados pelo código, mesmo que ela não diga "skill" nem "Pull Schema" — por exemplo "documenta essas tabelas olhando o fonte", "o que quer dizer status 3 na tabela pedido", "completa o dicionário com as regras do sistema", "confere se a documentação bate com o código".
+description: Completa a documentação de um modelo de dados do Pull Schema (arquivo .pullschema.json ou .ersetorial.json exportado) lendo o código-fonte do sistema que usa aquele banco — o que cada tabela, view, coluna, procedure, function e trigger significa no negócio, os valores aceitos e o que cada um quer dizer, quando uma coluna é preenchida, o que o nulo significa, dados pessoais (LGPD), FKs que o banco não declara — sem apagar nada do que o DBA já escreveu, e devolve um .pullschema.json pronto para reimportar mais um relatório de revisão com a evidência de cada afirmação. Use sempre que houver um modelo exportado do Pull Schema e o código de um sistema e a pessoa quiser documentar, enriquecer, revisar ou conferir o dicionário de dados pelo código, mesmo que ela não diga "skill" nem "Pull Schema" — por exemplo "documenta essas tabelas olhando o fonte", "o que quer dizer status 3 na tabela pedido", "completa o dicionário com as regras do sistema", "confere se a documentação bate com o código".
 ---
 
 # Documentar o modelo pelo código
@@ -13,7 +13,7 @@ O trabalho é juntar as duas metades: **a documentação que já existe é a bas
 
 **O que já está escrito é do DBA, e não se apaga.** Pode ter sido escrito à mão ou gerado pela IA do próprio Pull Schema e aceito por ele — nos dois casos, alguém olhou e deixou. Por isso:
 
-- Campo vazio: preencha.
+- Campo vazio: preencha (`acao: preencher`). Preencher **só escreve em campo vazio**: num campo com texto, o script não grava e o item vira proposta no relatório.
 - Campo com texto: **complemente** com o que o código acrescenta. Não reescreva para "melhorar o estilo" — isso troca a voz do DBA pela sua e o faz revisar o que já tinha revisado.
 - Texto que o código **prova** estar errado: proponha a correção (`acao: corrigir`), citando o texto atual e a evidência. O script não aplica correção sem o DBA pedir; ela vira um item do relatório.
 - Toda afirmação precisa de evidência no código (`arquivo:linha`). Sem evidência, não escreva — ou marque `confianca: baixa`, e ela vira pergunta ao DBA em vez de entrar no modelo.
@@ -25,7 +25,7 @@ A tentação a evitar é a de soar completo. Um dicionário com dez afirmações
 
 Se as ferramentas `pullschema` estiverem disponíveis nesta conversa (o conector para agentes do Pull Schema, plano Profissional para cima), use-as no lugar dos arquivos — é o mesmo trabalho, ligado ao modelo de agora:
 
-- `listar_modelos` → o id do modelo; `cobertura_do_modelo` no lugar do `extrair.py --lista`; `ficha_das_tabelas` (até 15 por chamada) no lugar do `extrair.py --tabelas`.
+- `listar_modelos` → o id do modelo (as rotinas, por enquanto, só pelo fluxo com arquivos abaixo); `cobertura_do_modelo` no lugar do `extrair.py --lista`; `ficha_das_tabelas` (até 15 por chamada) no lugar do `extrair.py --tabelas`.
 - Escreva o complemento como abaixo e mande para `previa_documentacao`: ela devolve o que entraria e a `marca`. Depois, `gravar_documentacao` com o mesmo complemento e a marca, no lugar do `aplicar.py`.
 - As regras são as mesmas do `aplicar.py`, aplicadas pelo servidor. Correções nunca são aplicadas pelo agente: elas, as perguntas e os achados ficam para o DBA revisar no próprio modelo (⇩ Importar doc › Do agente). Diga isso à pessoa ao entregar.
 - Se a gravação responder que a documentação mudou depois da prévia, refaça a prévia e grave com a marca nova.
@@ -49,7 +49,7 @@ Se faltar uma das duas, peça. Sem código não há o que esta skill acrescente.
 python3 scripts/extrair.py MODELO.pullschema.json --lista
 ```
 
-Mostra cada tabela com quantas colunas já têm descrição. Se a pessoa não disse quais tabelas, proponha um recorte: modelos grandes vão em rodadas de 10 a 15 tabelas, começando pelas que o código mais usa (um `grep -c` do nome da tabela no repositório ordena bem). Tabelas ocultas no dicionário ficam de fora sozinhas: no Pull Schema, ocultar é o jeito de o DBA dizer que aquilo não vai para IA nenhuma.
+Mostra cada tabela e view com quantas colunas já têm descrição, e a cobertura das procedures, functions e triggers. Se a pessoa não disse quais tabelas, proponha um recorte: modelos grandes vão em rodadas de 10 a 15 tabelas, começando pelas que o código mais usa (um `grep -c` do nome da tabela no repositório ordena bem). Tabelas ocultas no dicionário ficam de fora sozinhas: no Pull Schema, ocultar é o jeito de o DBA dizer que aquilo não vai para IA nenhuma.
 
 ### 3. Ler a ficha das tabelas escolhidas
 
@@ -57,7 +57,15 @@ Mostra cada tabela com quantas colunas já têm descrição. Se a pessoa não di
 python3 scripts/extrair.py MODELO.pullschema.json --tabelas pedido,item_pedido --saida ficha.md
 ```
 
-A ficha traz, por tabela: descrição atual, e por coluna o tipo, nulo, default, PK/FK declarada, nome lógico, classe LGPD e descrição atual. Leia a ficha, não o JSON inteiro — o arquivo tem posições de diagrama, índices e traduções que não ajudam a documentar e gastam contexto.
+A ficha traz, por tabela: a descrição atual, as Subject Areas de que ela faz parte com a descrição de cada uma (é o contexto do módulo do sistema), o SQL quando é view, e por coluna o tipo, nulo, default, PK/FK declarada, nome lógico, classe LGPD e descrição atual.
+
+Para as rotinas:
+
+```bash
+python3 scripts/extrair.py MODELO.pullschema.json --rotinas p_fecha_pedido,trg_pedido_upd --saida rotinas.md
+```
+
+A ficha de cada rotina traz o tipo, os parâmetros, o retorno, a tabela do trigger com o evento e o momento, a descrição atual e o corpo (cortado em `--corpo N` caracteres, 4000 por padrão, o mesmo corte do SQL das views; `--rotinas '*'` pega todas as visíveis). Leia a ficha, não o JSON inteiro — o arquivo tem posições de diagrama, índices e traduções que não ajudam a documentar e gastam contexto.
 
 ### 4. Investigar o código
 
@@ -85,7 +93,7 @@ Um arquivo `complemento.json` no formato descrito em `references/complemento.md`
 python3 scripts/aplicar.py MODELO.pullschema.json complemento.json --nome "Nome do modelo (doc do código)"
 ```
 
-Gera `MODELO.completado.pullschema.json` e `relatorio-revisao.md`. As regras de preservação estão no script, não na sua memória: preencher só escreve em campo vazio, complemento vira parágrafo novo, correção só com `--aceitar-correcoes`, confiança baixa não entra, nome lógico só onde ainda é igual ao físico, LGPD só onde está "nenhum", tabela/coluna inexistente é recusada. Rodar de novo não duplica.
+Gera `MODELO.completado.pullschema.json` e `relatorio-revisao.md`. As regras de preservação estão no script, não na sua memória: preencher só escreve em campo vazio (em campo com texto vira proposta), complemento vira parágrafo novo, correção só com `--aceitar-correcoes`, confiança baixa não entra, nome lógico só onde ainda é igual ao físico, LGPD só onde está "nenhum", tabela/coluna/rotina inexistente ou oculta é recusada. O nome casa sem olhar espaço nas pontas e, no SQL Server, sem olhar maiúsculas; o nome gravado continua o do modelo. Rodar de novo não duplica.
 
 Se sair com recusas (código de saída 2), é porque o complemento cita algo que não existe no modelo — corrija o nome e rode de novo. Não "conserte" a recusa inventando a tabela.
 
@@ -114,6 +122,14 @@ Escreva no idioma-base do modelo (a ficha mostra), no registro de um dicionário
 **Dados pessoais (LGPD)** — as classes são as do próprio Pull Schema: `identificador` (identifica a pessoa diretamente: CPF, e-mail, nome completo, telefone, matrícula), `quase_identificador` (sozinho não identifica, combinado sim: CEP, data de nascimento, cargo, município), `sensivel` (art. 5º, II: saúde, biometria, religião, origem racial, filiação sindical…), `financeiro` (renda, saldo, score, dívida, cartão, conta), `segredo_negocio` (não é dado pessoal, é informação comercial sigilosa: preço de custo, margem, fórmula). `finalidade` diz para que o sistema usa o dado, segundo o código. Senha, hash, token e chave não são classe LGPD: são credenciais — vão em `achados` como `segredo` quando estiverem guardados de um jeito que mereça atenção. Chave estrangeira que só aponta para outra tabela não é dado pessoal por si.
 
 **Confiança** — `alta`: o código mostra diretamente (constante, enum, validação, a escrita daquele valor). `media`: inferido de usos consistentes em mais de um lugar. `baixa`: palpite a partir de nome ou comentário — vira pergunta, não texto.
+
+**View** — o que uma linha da view representa e para quem ela existe (relatório, integração, BI). **Cada coluna da view se documenta como a de uma tabela**, a partir da expressão do SELECT na ficha: `SUM(x.valor)` agrupado por comissão é "soma do valor contratado por comissão"; `CASE` vira lista de valores; coluna que só repassa a de uma tabela herda o significado dela, dito em uma frase. O complemento cita a view em `tabelas`, como uma tabela.
+
+**Procedure e function** (bloco `rotinas` do complemento) — o que ela faz em uma a três frases, com as mesmas ações das tabelas (preencher, complementar, corrigir). Os parâmetros com o significado de cada um, o que a function devolve e as tabelas que a rotina lê e grava vão em campos próprios (`parametros`, `retorno`, `le`, `grava`): o script os transforma em linhas rotuladas no fim da descrição ("Parâmetros: …", "Retorna: …", "Lê: …", "Grava: …"), uma vez só.
+
+**Trigger** — o evento (INSERT, UPDATE, DELETE e antes, depois ou no lugar), a condição (o `IF UPDATE(coluna)`, o `WHERE` sobre `inserted`/`deleted`) e o efeito (o que grava e onde). Exemplo: "Depois de UPDATE em PEDIDO, quando a situação muda para cancelado, grava o pedido na fila de estorno."
+
+Em rotina vale o mesmo cuidado das colunas: só o que o corpo e o código que a chama mostram. Nome de tabela em `le`/`grava` é o nome físico, como no modelo.
 
 ## Achados
 
@@ -146,7 +162,7 @@ Para modelos grandes, rode em rodadas: cada rodada aplica sobre o `.completado` 
 
 ## Arquivos desta skill
 
-- `scripts/extrair.py` — cobertura e ficha compacta.
+- `scripts/extrair.py` — cobertura e ficha compacta (tabelas, views e rotinas).
 - `scripts/aplicar.py` — mescla determinística + relatório.
 - `references/complemento.md` — formato do `complemento.json`, com exemplo. Ler antes de escrever.
 - `references/onde-procurar.md` — receitas de busca por linguagem/framework.

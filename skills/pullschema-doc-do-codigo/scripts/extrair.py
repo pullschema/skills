@@ -12,9 +12,15 @@ Uso:
       cobertura do modelo: cada tabela com quantas colunas têm descrição
 
   python3 extrair.py MODELO.pullschema.json --tabelas users,er_models [--saida ficha.md]
-      ficha das tabelas pedidas (aceita owner.tabela; '*' = todas)
+      ficha das tabelas e views pedidas (aceita owner.tabela; '*' = todas),
+      com a descrição das Subject Areas de cada uma
 
-Tabelas marcadas como ocultas no dicionário (dd_visible = 0) ficam FORA da
+  python3 extrair.py MODELO.pullschema.json --rotinas p_fecha,trg_pedido [--corpo 4000]
+      ficha das procedures, functions e triggers pedidas (aceita owner.nome;
+      '*' = todas): tipo, parâmetros, retorno, tabela do trigger com evento e
+      momento, descrição atual e o corpo, cortado em --corpo caracteres
+
+Tabelas e rotinas marcadas como ocultas no dicionário (dd_visible = 0) ficam FORA da
 ficha: no Pull Schema, ocultar uma tabela é a forma de o DBA dizer que ela não
 vai para IA nenhuma. A ficha só diz quantas eram e os nomes.
 
@@ -71,6 +77,22 @@ def unicas(e):
     return out
 
 
+def eventos(r):
+    ev = r.get("trigger_events")
+    if isinstance(ev, str):
+        ev = [x for x in ev.split(",") if x.strip()]
+    return [str(x).strip().upper() for x in (ev or [])]
+
+
+def chave_rotina(r):
+    return f"{r['owner']}.{r['name']}" if r.get("owner") else r["name"]
+
+
+def nome_da_tabela(d):
+    """id da entidade → nome, para dizer em que tabela o trigger vive."""
+    return {str(e.get("id")): chave(e) for e in d.get("entities", [])}
+
+
 def corta(txt, n=400):
     txt = " ".join(str(txt).split())
     return txt if len(txt) <= n else txt[: n - 1] + "…"
@@ -93,8 +115,27 @@ def lista(d):
         print(f"| {chave(e)} | {e.get('entity_type', 'table')} | {len(cols)} | "
               f"{'sim' if not vazio(e.get('description')) else '—'} | {n_desc}/{len(cols)} |")
 
+    rots = d.get("routines") or []
+    if not rots:
+        return
+    vis = [r for r in rots if r.get("dd_visible", 1)]
+    print(f"\n## Rotinas — {len(vis)} visíveis")
+    ocultas_r = [r for r in rots if not r.get("dd_visible", 1)]
+    if ocultas_r:
+        print(f"\n{len(ocultas_r)} oculta(s) no dicionário, fora da ficha: " + ", ".join(chave_rotina(r) for r in ocultas_r))
+    print("\n| tipo | total | com descrição | sem descrição |")
+    print("|---|---|---|---|")
+    for k in ("procedure", "function", "trigger"):
+        rs = [r for r in vis if r.get("kind") == k]
+        if rs:
+            n = sum(1 for r in rs if not vazio(r.get("description")))
+            print(f"| {k} | {len(rs)} | {n} | {len(rs) - n} |")
+    sem = sorted(chave_rotina(r) for r in vis if vazio(r.get("description")))
+    if sem:
+        print("\nSem descrição: " + ", ".join(sem[:200]) + (f" … e mais {len(sem) - 200}" if len(sem) > 200 else ""))
 
-def ficha(d, pedidas):
+
+def ficha(d, pedidas, corpo=4000):
     ents = d.get("entities", [])
     por_nome = {}
     for e in ents:
@@ -118,6 +159,7 @@ def ficha(d, pedidas):
             print(f"> Ocultas no dicionário (não entram): {', '.join(ocultas)}\n")
 
     saem, entram = fks_por_tabela(d)
+    sas = {s.get("id"): s for s in d.get("subject_areas") or [] if s.get("dd_visible", 1)}
     m = d["model"]
     print(f"# Ficha — {m.get('name')} ({m.get('target_dbms')}, idioma-base {m.get('base_lang') or 'pt'})\n")
     if not vazio(m.get("description")):
@@ -136,6 +178,11 @@ def ficha(d, pedidas):
         if u:
             meta.append("únicas: " + "; ".join(u))
         print(" · ".join(meta))
+        for ref in e.get("subject_areas") or []:
+            sa = sas.get(ref.get("id")) if isinstance(ref, dict) else None
+            # só a que tem descrição: "Completo" e "Main" agrupam tudo e não dizem nada do módulo
+            if sa and not vazio(sa.get("description")):
+                print(f"\nSubject Area «{sa.get('name')}»: {corta(sa['description'], 500)}")
         print(f"\nDescrição atual: {corta(e['description'], 800) if not vazio(e.get('description')) else '(vazia)'}")
         if not vazio(e.get("physical_comment")):
             print(f"Comentário físico: {corta(e['physical_comment'])}")
@@ -163,7 +210,63 @@ def ficha(d, pedidas):
             print(f"| {a['physical_name']} | {cel(tipo)} | {'sim' if a.get('is_nullable') else 'não'} | "
                   f"{cel(dflt)} | {' '.join(ch)} | {cel(logico)} | {lgpd} | {cel(desc)} |")
         if not vazio(e.get("view_sql")):
-            print(f"\nSQL da view: {corta(e['view_sql'], 1200)}")
+            # a view se documenta coluna a coluna pela expressão do SELECT: o SQL vem inteiro até --corpo
+            v = str(e["view_sql"]).replace("\r\n", "\n").strip()
+            if len(v) > corpo:
+                v = v[:corpo] + f"\n-- … SQL cortado: {len(v)} caracteres no total (use --corpo para ver mais)"
+            print(f"\nSQL da view:\n\n```sql\n{v}\n```")
+        print()
+
+
+def ficha_rotinas(d, pedidas, corpo):
+    rots = d.get("routines") or []
+    if pedidas == ["*"]:
+        alvo = [r for r in rots if r.get("dd_visible", 1)]
+    else:
+        idx = {}
+        for r in rots:   # o nome casa sem caixa: a ficha é para ler, não para gravar
+            idx.setdefault(chave_rotina(r).casefold(), []).append(r)
+            if r.get("owner"):
+                idx.setdefault(r["name"].casefold(), []).append(r)
+        alvo, faltam, ocultas = [], [], []
+        for p in pedidas:
+            achadas = idx.get(p.strip().casefold())
+            if not achadas:
+                faltam.append(p)
+                continue
+            for r in achadas:
+                if r in alvo or r in ocultas:
+                    continue
+                (alvo if r.get("dd_visible", 1) else ocultas).append(r)
+        if faltam:
+            print(f"> Não existem no modelo: {', '.join(faltam)}\n")
+        if ocultas:
+            print(f"> Ocultas no dicionário (não entram): {', '.join(chave_rotina(r) for r in ocultas)}\n")
+    tabela = nome_da_tabela(d)
+    m = d["model"]
+    print(f"# Rotinas — {m.get('name')} ({m.get('target_dbms')}, idioma-base {m.get('base_lang') or 'pt'})\n")
+    for r in alvo:
+        print(f"## {r.get('kind')} {chave_rotina(r)}")
+        meta = []
+        if r.get("kind") == "trigger":
+            t = tabela.get(str(r.get("trigger_entity_id")), "?")
+            meta.append(f"tabela: {t}")
+            meta.append(f"momento: {r.get('trigger_timing') or '?'}")
+            meta.append("eventos: " + (", ".join(eventos(r)) or "?"))
+            if r.get("is_disabled"):
+                meta.append("DESLIGADO")
+        if not vazio(r.get("params")):
+            meta.append(f"parâmetros: {' '.join(str(r['params']).split())}")
+        if not vazio(r.get("returns_type")):
+            meta.append(f"retorna: {r['returns_type']}")
+        if meta:
+            print(" · ".join(meta))
+        print(f"\nDescrição atual: {corta(r['description'], 800) if not vazio(r.get('description')) else '(vazia)'}")
+        b = str(r.get("body") or "").replace("\r\n", "\n").strip()
+        if b:
+            if len(b) > corpo:
+                b = b[:corpo] + f"\n-- … corpo cortado: {len(b)} caracteres no total (use --corpo para ver mais)"
+            print(f"\n```sql\n{b}\n```")
         print()
 
 
@@ -172,15 +275,20 @@ def main():
     ap.add_argument("arquivo")
     ap.add_argument("--lista", action="store_true")
     ap.add_argument("--tabelas", help="nomes separados por vírgula; '*' = todas as visíveis")
+    ap.add_argument("--rotinas", help="procedures, functions e triggers, separados por vírgula; '*' = todas as visíveis")
+    ap.add_argument("--corpo", type=int, default=4000,
+                    help="corte do corpo de cada rotina e do SQL de cada view, em caracteres (padrão 4000)")
     ap.add_argument("--saida", help="grava em arquivo em vez de imprimir")
     a = ap.parse_args()
     d = carregar(a.arquivo)
     if a.saida:
         sys.stdout = open(a.saida, "w", encoding="utf-8")
-    if a.lista or not a.tabelas:
+    if a.tabelas:
+        ficha(d, [t.strip() for t in a.tabelas.split(",") if t.strip()], max(200, a.corpo))
+    if a.rotinas:
+        ficha_rotinas(d, [t.strip() for t in a.rotinas.split(",") if t.strip()], max(200, a.corpo))
+    if a.lista or not (a.tabelas or a.rotinas):
         lista(d)
-    else:
-        ficha(d, [t.strip() for t in a.tabelas.split(",") if t.strip()])
 
 
 if __name__ == "__main__":

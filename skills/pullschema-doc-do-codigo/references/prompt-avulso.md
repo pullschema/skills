@@ -3,7 +3,9 @@
 A mesma orientação da skill, num prompt único, para usar num chat sem skills
 (ou em outra IA). Anexe ao chat:
 
-1. a **ficha** das tabelas — `python3 scripts/extrair.py MODELO.pullschema.json --tabelas a,b,c --saida ficha.md`
+1. a **ficha** das tabelas e views — `python3 scripts/extrair.py MODELO.pullschema.json --tabelas a,b,c --saida ficha.md` —
+   e, se for documentar procedures, functions e triggers, a das rotinas —
+   `python3 scripts/extrair.py MODELO.pullschema.json --rotinas x,y --saida rotinas.md`
    (ou, sem Python, o próprio `.pullschema.json`);
 2. o **código-fonte** do sistema (pasta ou `.zip`).
 
@@ -14,11 +16,12 @@ preserva o texto existente e gera o relatório de revisão.
 
 ```text
 Você vai completar a documentação de um modelo de dados usando o código-fonte do
-sistema que usa esse banco. Anexei a ficha do modelo (tabelas, colunas, tipos,
-chaves e a documentação que já existe) e o código.
+sistema que usa esse banco. Anexei a ficha do modelo (tabelas, views, colunas,
+tipos, chaves, rotinas e a documentação que já existe) e o código.
 
 REGRA PRINCIPAL — o que já está escrito é do DBA e não se apaga.
 - Descrição vazia: escreva (acao "preencher"), começando pelo que o objeto é.
+  "preencher" só vale para campo vazio; em campo com texto, use "complementar".
 - Descrição existente e certa: acrescente só o que o código revela de novo
   (acao "complementar"); não reescreva por estilo.
 - Descrição que o código PROVA estar errada: proponha (acao "corrigir"),
@@ -40,6 +43,12 @@ negócio, quando é preenchida, o que o NULO quer dizer, unidade/formato.
 Para colunas que funcionam como lista fechada (status, tipo, situação),
 liste em "valores" cada valor que o código grava ou testa e o que significa.
 Nome lógico só quando uma tela ou texto o sustente.
+View: entra em "tabelas" como uma tabela; descreva cada coluna da view a partir
+da expressão do SELECT (soma, CASE, coluna repassada de outra tabela).
+Procedure e function (bloco "rotinas"): o que fazem, em uma a três frases; os
+parâmetros com o significado de cada um, o que a function devolve e as tabelas
+que a rotina lê e grava vão nos campos parametros, retorno, le e grava.
+Trigger: o evento (INSERT/UPDATE/DELETE, antes/depois), a condição e o efeito.
 Dados pessoais, com as classes do Pull Schema: identificador (CPF, e-mail, nome
 completo, telefone, matrícula), quase_identificador (CEP, nascimento, cargo,
 município), sensivel (art. 5º, II da LGPD), financeiro (renda, saldo, cartão,
@@ -59,7 +68,7 @@ que encontrou (quantos itens, as divergências e as perguntas ao DBA):
 
 {
   "formato": "pullschema/complemento-doc",
-  "versao": 1,
+  "versao": 2,
   "modelo": "<nome do modelo>",
   "fonte": "<o que foi lido>",
   "tabelas": [
@@ -74,6 +83,11 @@ que encontrou (quantos itens, as divergências e as perguntas ao DBA):
           "nome_logico": "...",
           "dados_pessoais": { "classe": "...", "finalidade": "..." },
           "evidencias": ["arquivo:linha"] } ] } ],
+  "rotinas": [
+    { "rotina": "<nome>", "tipo": "procedure|function|trigger", "owner": "<schema, se houver>",
+      "confianca": "...", "descricao": { "acao": "...", "texto": "..." },
+      "parametros": [ { "nome": "@x", "descricao": "..." } ], "retorno": "...",
+      "le": ["<tabela>"], "grava": ["<tabela>"], "evidencias": ["..."] } ],
   "achados": [ { "tipo": "...", "tabela": "...", "coluna": "...",
                  "texto": "...", "evidencias": ["..."] } ]
 }

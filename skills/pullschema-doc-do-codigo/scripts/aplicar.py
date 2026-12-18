@@ -13,8 +13,8 @@ complemento); este script decide, de forma determinística, ONDE e SE entra.
 
 As regras:
   · texto que já existe é do DBA (ou foi aceito por ele) e não se apaga:
-    "preencher" só escreve em campo vazio; "complementar" acrescenta um
-    parágrafo; "corrigir" troca o texto SÓ com --aceitar-correcoes e SÓ se o
+    "preencher" só escreve em campo vazio (com texto, vira proposta);
+    "complementar" acrescenta um parágrafo; "corrigir" troca o texto SÓ com --aceitar-correcoes e SÓ se o
     texto atual ainda for o que o complemento diz que era (senão alguém mexeu
     depois, e a correção vira só uma proposta no relatório);
   · confiança "baixa" não entra no modelo (a menos de --incluir-baixa): vira
@@ -22,8 +22,13 @@ As regras:
   · nome lógico só entra onde ainda é igual ao físico (nunca foi curado);
   · classificação LGPD só entra onde está "nenhum";
   · tabela oculta no dicionário (dd_visible = 0) não é tocada;
-  · tabela ou coluna que não existe no modelo é recusada e listada — é o
-    sinal de que alguém (talvez o próprio Claude) leu errado;
+  · tabela, coluna ou rotina que não existe no modelo é recusada e listada —
+    é o sinal de que alguém (talvez o próprio Claude) leu errado; o nome casa
+    sem olhar espaço nas pontas (o DDL do WBC trouxe colunas com espaço no fim)
+    e, no SQL Server, sem olhar maiúsculas — mas o nome gravado é o do modelo;
+  · rotinas (versão 2): procedure, function e trigger, casadas por tipo, nome e
+    owner; parâmetros, retorno, o que lê e o que grava viram linhas rotuladas
+    no fim da descrição, como os "Valores aceitos:" das colunas;
   · rodar duas vezes não duplica nada.
 
 Só biblioteca padrão. Python 3.8+.
@@ -39,6 +44,13 @@ ACOES = {"preencher", "complementar", "corrigir", "manter"}
 CONFIANCAS = {"alta", "media", "baixa"}
 TETO_DESCRICAO = 4000
 ROTULO_VALORES = "Valores aceitos:"
+VERSAO_MAX = 2                     # 1 = tabelas e colunas; 2 = + rotinas
+TIPOS_ROTINA = {"procedure", "function", "trigger"}
+# campo do complemento → (rótulo da linha na descrição, nome do campo no relatório)
+LINHAS_ROTINA = (("parametros", "Parâmetros:", "parâmetros"), ("retorno", "Retorna:", "retorno"),
+                 ("le", "Lê:", "lê"), ("grava", "Grava:", "grava"))
+# dialetos em que o nome não diferencia maiúsculas (a collation padrão do SQL Server)
+SEM_CAIXA = {"sqlserver"}
 
 
 def norm(s):
@@ -47,6 +59,12 @@ def norm(s):
 
 def vazio(s):
     return s is None or str(s).strip() == ""
+
+
+def chave_nome(s, sem_caixa):
+    """O nome como o casamento o vê: sem espaço nas pontas e, no SQL Server, sem caixa."""
+    s = str(s if s is not None else "").strip()
+    return s.casefold() if sem_caixa else s
 
 
 class Relatorio:
@@ -159,6 +177,10 @@ def mesclar_descricao(atual, prop, alvo, conf, rel, args):
         return texto
     if norm(texto) in norm(atual):
         return atual                                  # já entrou numa rodada anterior
+    if acao == "preencher":
+        rel.propostas.append((alvo, "preencher só escreve em campo vazio, e este já tem texto "
+                                    "(use complementar para acrescentar)", texto))
+        return atual
     novo = atual.rstrip() + "\n\n" + texto
     rel.aplicados.append((alvo, "descrição (complemento)", texto))
     return novo
@@ -179,6 +201,56 @@ def linha_de_valores(valores):
             continue
         partes.append(f"{val} = {sig}" if sig else val)
     return f"{ROTULO_VALORES} " + "; ".join(partes) + "." if partes else ""
+
+
+def linha_da_rotina(campo, v):
+    """A linha rotulada de um campo da rotina, ou "" se não há o que dizer."""
+    rotulo = dict((c, r) for c, r, _ in LINHAS_ROTINA)[campo]
+    if campo == "parametros":
+        partes = []
+        for p in v if isinstance(v, list) else []:
+            if not isinstance(p, dict):
+                continue
+            nome = str(p.get("nome", "")).strip()
+            sig = " ".join(str(p.get("descricao", "")).split()).replace(";", ",").rstrip(".")
+            if nome:
+                partes.append(f"{nome} = {sig}" if sig else nome)
+        return f"{rotulo} " + "; ".join(partes) + "." if partes else ""
+    if campo == "retorno":
+        t = " ".join(str(v or "").split()).rstrip(".")
+        return f"{rotulo} {t}." if t else ""
+    nomes = [str(x).strip() for x in (v if isinstance(v, list) else []) if str(x).strip()]
+    return f"{rotulo} " + ", ".join(nomes) + "." if nomes else ""
+
+
+def acrescentar_linha(novo, linha, rotulo, campo_rel, alvo, conf, rel, args):
+    """Põe a linha rotulada no fim da descrição — uma vez só, como os valores aceitos."""
+    if conf == "baixa" and not args.incluir_baixa:
+        rel.perguntas.append((alvo, linha))
+        return novo
+    if rotulo.casefold() in norm(novo):
+        if norm(linha) not in norm(novo):
+            rel.propostas.append((alvo, f"a descrição já tem uma linha «{rotulo}»; a do código é diferente", linha))
+        return novo
+    rel.aplicados.append((alvo, campo_rel, linha))
+    return (novo.rstrip() + "\n\n" + linha) if not vazio(novo) else linha
+
+
+def aplicar_rotina(r, rt, alvo, rel, args):
+    conf = rt.get("confianca", "media")
+    if conf not in CONFIANCAS:
+        rel.avisos.append(f"`{alvo}`: confiança {conf!r} desconhecida, tratada como média")
+        conf = "media"
+    antes = r.get("description")
+    novo = mesclar_descricao(antes, rt.get("descricao"), alvo, conf, rel, args)
+    for campo, rotulo, campo_rel in LINHAS_ROTINA:
+        linha = linha_da_rotina(campo, rt.get(campo))
+        if linha:
+            novo = acrescentar_linha(novo, linha, rotulo, campo_rel, alvo, conf, rel, args)
+    if novo != antes:
+        if len(novo) > TETO_DESCRICAO:
+            rel.avisos.append(f"`{alvo}`: descrição com {len(novo)} caracteres — longa para um dicionário")
+        r["description"] = novo
 
 
 def aplicar_coluna(e, a, c, rel, args, trad):
@@ -256,6 +328,8 @@ def main():
         comp = json.load(f)
     if comp.get("formato") != "pullschema/complemento-doc":
         sys.exit("O segundo arquivo não é um complemento (formato = pullschema/complemento-doc).")
+    if int(comp.get("versao") or 1) > VERSAO_MAX:
+        sys.exit(f"O complemento está na versão {comp.get('versao')} do formato e este script lê até a {VERSAO_MAX}.")
 
     base = re.sub(r"(\.pullschema)?\.json$", "", args.modelo)
     saida = args.saida or base + ".completado.pullschema.json"
@@ -276,17 +350,24 @@ def main():
         elif t.get("object") == "attribute":
             trad.add(("attribute", ref.get("table"), ref.get("column")))
 
-    por_nome = {}
+    sem_caixa = str(d["model"].get("target_dbms") or "").lower() in SEM_CAIXA
+    ch = lambda s: chave_nome(s, sem_caixa)
+    por_nome, por_chave = {}, {}
     for e in d.get("entities", []):
         k = f"{e['owner']}.{e['physical_name']}" if e.get("owner") else e["physical_name"]
         por_nome.setdefault(k, e)
         por_nome.setdefault(e["physical_name"], e)
+        if e.get("owner"):
+            por_chave.setdefault((ch(e["owner"]), ch(e["physical_name"])), e)
+        por_chave.setdefault((None, ch(e["physical_name"])), e)
 
     for t in comp.get("tabelas") or []:
         nome = (t.get("tabela") or "").strip()
         if t.get("owner"):
             nome = f"{t['owner']}.{nome}"
         e = por_nome.get(nome)
+        if e is None:
+            e = por_chave.get((ch(t["owner"]) if t.get("owner") else None, ch(t.get("tabela"))))
         if e is None:
             rel.recusas.append((nome or "?", "tabela não existe no modelo"))
             continue
@@ -308,12 +389,48 @@ def main():
             else:
                 rel.propostas.append((nome, f"nome lógico já curado ({e.get('logical_name')!r})", nl))
         cols = {a["physical_name"]: a for a in e.get("attributes", [])}
+        cols_chave = {}
+        for a in e.get("attributes", []):
+            cols_chave.setdefault(ch(a["physical_name"]), a)
         for c in t.get("colunas") or []:
             a = cols.get((c.get("coluna") or "").strip())
+            if a is None:
+                a = cols_chave.get(ch(c.get("coluna") or ""))
             if a is None:
                 rel.recusas.append((f"{nome}.{c.get('coluna')}", "coluna não existe na tabela"))
                 continue
             aplicar_coluna(e, a, c, rel, args, trad)
+
+    # rotinas (versão 2): por tipo + owner + nome; sem owner, a primeira daquele tipo e nome
+    rot_com, rot_sem = {}, {}
+    for r in d.get("routines") or []:
+        if r.get("owner"):
+            rot_com.setdefault((r.get("kind"), ch(r["owner"]), ch(r.get("name"))), r)
+        rot_sem.setdefault((r.get("kind"), ch(r.get("name"))), r)
+    for rt in comp.get("rotinas") or []:
+        tipo = str(rt.get("tipo") or "").strip().lower()
+        nome = str(rt.get("rotina") or "").strip()
+        dono = str(rt.get("owner") or "").strip()
+        citado = f"{tipo or '?'} {dono + '.' if dono else ''}{nome or '?'}"
+        if tipo not in TIPOS_ROTINA:
+            rel.recusas.append((citado, f"tipo de rotina inválido (válidos: {', '.join(sorted(TIPOS_ROTINA))})"))
+            continue
+        r = None
+        if dono:
+            r = rot_com.get((tipo, ch(dono), ch(nome)))
+            # o modelo sem owner declarado (o comum no SQL Server: dbo implícito) aceita o owner citado
+            if r is None and (rot_sem.get((tipo, ch(nome))) or {}).get("owner") in (None, ""):
+                r = rot_sem.get((tipo, ch(nome)))
+        else:
+            r = rot_sem.get((tipo, ch(nome)))
+        if r is None:
+            rel.recusas.append((citado, "rotina não existe no modelo"))
+            continue
+        alvo = f"{tipo} {r['owner'] + '.' if r.get('owner') else ''}{r['name']}"
+        if not r.get("dd_visible", 1):
+            rel.recusas.append((alvo, "rotina oculta no dicionário — não é documentada por IA"))
+            continue
+        aplicar_rotina(r, rt, alvo, rel, args)
 
     if args.nome:
         d["model"]["name"] = args.nome[:120]

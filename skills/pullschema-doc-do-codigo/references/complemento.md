@@ -1,14 +1,18 @@
 # Formato do `complemento.json`
 
 O complemento é o que você decide dizer; `aplicar.py` decide onde e se entra.
-Liste só o que tem algo a acrescentar — tabela ou coluna ausente fica como está.
+Liste só o que tem algo a acrescentar — tabela, coluna ou rotina ausente fica como está.
+
+Versões: a `1` tem `tabelas` (e as views, que entram em `tabelas` como uma tabela) e
+`achados`; a `2` acrescenta `rotinas` (procedure, function e trigger). Escreva `2`
+quando houver rotinas; um complemento `1` continua aceito.
 
 ## Estrutura
 
 ```json
 {
   "formato": "pullschema/complemento-doc",
-  "versao": 1,
+  "versao": 2,
   "modelo": "nome do modelo, como está no arquivo (conferência)",
   "fonte": "repositório lido e, se houver, o commit — ex.: git@…/vendas.git @ 4f2a91c",
   "tabelas": [
@@ -52,6 +56,37 @@ Liste só o que tem algo a acrescentar — tabela ou coluna ausente fica como es
       ]
     }
   ],
+  "rotinas": [
+    {
+      "rotina": "p_fecha_pedido",
+      "tipo": "procedure",
+      "owner": "dbo",
+      "confianca": "alta",
+      "descricao": { "acao": "preencher", "texto": "Fecha o pedido aprovado: baixa o estoque e gera o título a receber." },
+      "parametros": [
+        { "nome": "@nCdPedido", "descricao": "pedido a fechar; precisa estar na situação 2" },
+        { "nome": "@bFlSimula", "descricao": "1 = só calcula, sem gravar" }
+      ],
+      "le": ["PEDIDO", "ITEM_PEDIDO"],
+      "grava": ["ESTOQUE_MOVIMENTO", "TITULO_RECEBER"],
+      "evidencias": ["corpo da procedure, linhas 12-40", "src/Pedido/FechaService.cs:88"]
+    },
+    {
+      "rotina": "fn_extenso",
+      "tipo": "function",
+      "descricao": { "acao": "complementar", "texto": "Usada na impressão do contrato e do recibo." },
+      "retorno": "o valor por extenso, em reais",
+      "evidencias": ["src/Contrato/Impressao.cs:51"]
+    },
+    {
+      "rotina": "trg_pedido_upd",
+      "tipo": "trigger",
+      "descricao": { "acao": "corrigir", "texto_atual": "Atualiza o pedido.",
+                     "texto": "Depois de UPDATE em PEDIDO, quando a situação muda para 9 (cancelado), grava o pedido na fila de estorno." },
+      "grava": ["FILA_ESTORNO"],
+      "evidencias": ["corpo do trigger, linhas 3-9"]
+    }
+  ],
   "achados": [
     { "tipo": "fk_implicita", "tabela": "pedido", "coluna": "vendedor_id",
       "texto": "O código junta com usuario.id em todas as consultas; o banco não declara a FK.",
@@ -69,10 +104,10 @@ Liste só o que tem algo a acrescentar — tabela ou coluna ausente fica como es
 | campo | onde | obrigatório | regra |
 |---|---|---|---|
 | `formato` | raiz | sim | sempre `pullschema/complemento-doc` |
-| `versao` | raiz | sim | `1` |
+| `versao` | raiz | sim | `1` (tabelas) ou `2` (tabelas e rotinas) |
 | `modelo` | raiz | não | nome do modelo; o script avisa se não bater com o arquivo |
 | `fonte` | raiz | não | o que foi lido; vai para o cabeçalho do relatório |
-| `tabela` | tabela | sim | nome **físico**, exatamente como na ficha |
+| `tabela` | tabela | sim | nome **físico**, como na ficha; view também vai aqui |
 | `owner` | tabela | não | só quando há homônimas em owners diferentes |
 | `coluna` | coluna | sim | nome **físico** |
 | `descricao.acao` | ambos | — | `preencher` · `complementar` · `corrigir` · `manter` |
@@ -84,15 +119,29 @@ Liste só o que tem algo a acrescentar — tabela ou coluna ausente fica como es
 | `dados_pessoais.finalidade` | coluna | não | para que o sistema usa o dado (até 500 caracteres) |
 | `confianca` | ambos | recomendado | `alta` · `media` · `baixa` (ausente = `media`) |
 | `evidencias` | ambos | recomendado | `arquivo:linha` ou `arquivo:linha-linha` |
+| `rotina` | rotina | sim | nome da procedure, function ou trigger, como na ficha |
+| `tipo` | rotina | sim | `procedure` · `function` · `trigger` |
+| `owner` | rotina | não | o schema; sem ele, casa a primeira rotina daquele tipo e nome. Rotina sem owner no modelo aceita o owner citado (`dbo` implícito) |
+| `parametros` | rotina | não | lista de `{nome, descricao}`; vira "Parâmetros: @a = …; @b = …." |
+| `retorno` | rotina | não | o que a function devolve, em palavras; vira "Retorna: …." |
+| `le` / `grava` | rotina | não | listas de nomes físicos de tabela; viram "Lê: …." e "Grava: …." |
 | `achados[].tipo` | raiz | sim | `fk_implicita` · `divergencia` · `candidato_check` · `coluna_sem_uso` · `segredo` · `outro` |
+
+Nomes: o script casa o nome sem olhar espaço nas pontas (há bancos com coluna
+`nCdNcmPai ` — espaço no fim, vindo do DDL) e, no SQL Server, sem olhar maiúsculas.
+Copie o nome da ficha mesmo assim: o que o script grava é sempre o nome do modelo.
 
 ## Escolhendo a ação
 
-- Descrição vazia → `preencher`. O texto vai ser a descrição inteira, então a **primeira frase diz o que a coluna é** ("Situação da corrida."); a regra vem depois. Um texto que começa pela regra ("Uma corrida em amostra que falha continua em amostra…") só faz sentido como complemento de algo que já existe.
+- Descrição vazia → `preencher`. Preencher **só escreve em campo vazio**: se o campo já tem texto, nada entra e o item vira proposta — use `complementar`. O texto vai ser a descrição inteira, então a **primeira frase diz o que a coluna é** ("Situação da corrida."); a regra vem depois. Um texto que começa pela regra ("Uma corrida em amostra que falha continua em amostra…") só faz sentido como complemento de algo que já existe.
 - Descrição existe e está certa, e o código acrescenta → `complementar` com **só o que é novo**. Não repita o que já está lá com outras palavras: o script junta os dois textos, e repetição fica feia no dicionário.
 - Descrição existe e está certa, e o código não acrescenta → não liste a coluna.
 - Descrição existe e o código prova que está errada → `corrigir`, com `texto_atual` copiado da ficha e a evidência. Se só uma parte está errada, o `texto` é a descrição inteira já corrigida (preservando o resto do que o DBA escreveu).
 - Descrição genérica demais ("Armazena o status") e o código diz o que é → `complementar` (o DBA decide depois se enxuga); `corrigir` é para erro, não para estilo.
+
+As linhas rotuladas das rotinas (e os "Valores aceitos:" das colunas) entram uma vez só: se a
+descrição já tem uma linha com aquele rótulo e ela é diferente da sua, o script não troca —
+vira proposta para o DBA.
 
 ## Tamanho
 

@@ -12,7 +12,11 @@ work with it.
 Export your model from Pull Schema, let Claude read the source code of the
 system that uses that database, and bring the documentation back: the values a
 column accepts and what each one means, when a column is filled, what `NULL`
-means, personal data (LGPD/GDPR), foreign keys the database never declared.
+means, personal data (LGPD/GDPR), foreign keys the database never declared —
+for tables and views (each view column, from its SELECT expression) and for
+procedures, functions and triggers (what they do, their parameters, what they
+return, the tables they read and write; for a trigger, the event, condition and
+effect).
 
 - **Nothing the DBA wrote is erased.** Empty fields are filled; existing text is
   complemented; a correction is only *proposed*, with the evidence.
