@@ -17,7 +17,7 @@ import os
 import re
 import sys
 
-VERSAO = 'v1.5.1'   # a tag da Action com o passo evolve
+VERSAO = 'v1.5.2'   # a tag da Action com o passo evolve
 SEGREDO = 'PULLSCHEMA_WRITE_TOKEN'
 
 
