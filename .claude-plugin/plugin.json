@@ -1,7 +1,7 @@
 {
   "name": "pullschema",
-  "description": "Completes a Pull Schema data model's documentation by reading the source code: tables, views, columns, procedures, functions and triggers: accepted values, when columns are filled, what NULL means, personal data, implicit foreign keys — never erasing what the DBA wrote, with file:line evidence for every statement.",
-  "version": "1.3.1",
+  "description": "Pull Schema skills: document the data dictionary from the source code (accepted values, NULL meaning, personal data, implicit FKs — never erasing what the DBA wrote, with file:line evidence), and connect a repository to the model so every merged database script reaches it through CI.",
+  "version": "1.4.0",
   "author": {
     "name": "Pull Schema",
     "url": "https://pullschema.com"
@@ -9,5 +9,16 @@
   "homepage": "https://pullschema.com/en/ajuda/documentar-pelo-codigo",
   "repository": "https://github.com/pullschema/skills",
   "license": "MIT",
-  "keywords": ["data-dictionary", "database", "documentation", "data-modeling", "lgpd", "dba"]
+  "keywords": [
+    "data-dictionary",
+    "database",
+    "documentation",
+    "data-modeling",
+    "lgpd",
+    "dba",
+    "ci",
+    "ssdt",
+    "flyway",
+    "schema-sync"
+  ]
 }

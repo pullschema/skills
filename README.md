@@ -54,6 +54,23 @@ The skill's instructions are written in Portuguese; Claude follows them in any
 conversation language and writes the documentation in the model's base
 language.
 
+## `pullschema-configurar-sincronia` — keep the model in sync with the repository
+
+Ask *"connect this repository to my Pull Schema model"* and Claude finds where the
+database scripts live (an SSDT `.sqlproj`, Flyway migrations, a folder of `.sql`),
+which CI the repository uses (GitHub Actions, Azure DevOps, GitLab) and the
+dialect, then writes the pipeline file that sends every merged change to the
+model.
+
+- **Nothing to install on your machine, and the database is not involved.** The
+  sync runs in your CI, which already has `git`, `bash`, `curl` and `python3`.
+- **One secret, which you create yourself.** It is a WRITE token for the model,
+  stored as a CI secret. Claude tells you where to create it and never sees the
+  value.
+- **Safe by default.** The pipeline starts in preview. Whatever drops or changes
+  something that exists waits for review. Every apply saves a model version
+  first.
+
 ---
 
 ## Em português
@@ -67,6 +84,13 @@ FKs que o banco não declara. Nada do que o DBA escreveu é apagado, e cada fras
 aponta a linha do código que a prova. O código não passa pelo Pull Schema.
 
 Instalação e passo a passo: <https://pullschema.com/ajuda/documentar-pelo-codigo>
+
+**E para manter o modelo em sincronia com o repositório:** peça *"liga este
+repositório ao meu modelo do Pull Schema"*. A skill `pullschema-configurar-sincronia`
+acha os scripts do banco (SSDT, Flyway, pasta de `.sql`), o CI (GitHub, Azure
+DevOps, GitLab) e o dialeto, e escreve o arquivo do pipeline que manda ao modelo
+cada mudança mergeada. Não há nada para instalar na sua máquina. O único segredo é
+o token de escrita, que você mesmo cria no CI.
 
 ---
 
