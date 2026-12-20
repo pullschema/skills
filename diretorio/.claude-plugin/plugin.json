@@ -12,5 +12,18 @@
   "license": "MIT",
   "icon": ".claude-plugin/icon.png",
   "privacyPolicyUrl": "https://pullschema.com/en/privacidade",
-  "keywords": ["data-dictionary", "database", "documentation", "data-modeling", "lgpd", "dba", "ci", "schema-sync", "mcp-connector"]
+  "termsOfServiceUrl": "https://pullschema.com/en/termos",
+  "supportUrl": "mailto:contato@pullschema.com",
+  "documentationUrl": "https://pullschema.com/en/ajuda/conectar-um-agente",
+  "keywords": [
+    "data-dictionary",
+    "database",
+    "documentation",
+    "data-modeling",
+    "lgpd",
+    "dba",
+    "ci",
+    "schema-sync",
+    "mcp-connector"
+  ]
 }
