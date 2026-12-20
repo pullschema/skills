@@ -1,0 +1,16 @@
+{
+  "name": "pullschema",
+  "displayName": "Pull Schema",
+  "description": "Pull Schema for Claude: a connector that lets Claude read your data models (tables, columns, keys, documentation) and write documentation back, plus two skills — document the data dictionary from the source code (never erasing what the DBA wrote, with file:line evidence) and connect a repository to the model so every merged database script reaches it through CI.",
+  "version": "1.5.0",
+  "author": {
+    "name": "Pull Schema",
+    "url": "https://pullschema.com"
+  },
+  "homepage": "https://pullschema.com/en/ajuda/conectar-um-agente",
+  "repository": "https://github.com/pullschema/skills",
+  "license": "MIT",
+  "icon": ".claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://pullschema.com/en/privacidade",
+  "keywords": ["data-dictionary", "database", "documentation", "data-modeling", "lgpd", "dba", "ci", "schema-sync", "mcp-connector"]
+}
