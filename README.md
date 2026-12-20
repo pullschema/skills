@@ -7,6 +7,24 @@ Server, MySQL, PostgreSQL, BigQuery and Snowflake databases in the browser —
 without ever connecting to them. This repository holds the Claude skills that
 work with it.
 
+## The connector — Claude reads and documents your models directly
+
+Installing this plugin also adds the **Pull Schema connector** (`.mcp.json`,
+a remote MCP server at `https://pullschema.com/mcp`). The first time Claude uses
+it, you sign in to Pull Schema in the browser and choose, on a consent screen,
+which models Claude can reach and whether it may write documentation. No token
+to copy, nothing stored in this repository.
+
+With it, Claude can list your models and how much is documented, read up to 15
+tables at a time, search tables and columns, run the model checker, compare
+versions, and preview then write documentation. Writing only fills empty fields
+and adds new paragraphs, never replaces text, and saves a model version first.
+Reading works on every Pull Schema plan, including the free one; writing is part
+of the Professional plan (14-day trial on every new account).
+
+Disconnect at any time in Pull Schema under *My account › Tokens*.
+Guide: <https://pullschema.com/en/ajuda/conectar-um-agente>
+
 ## `pullschema-doc-do-codigo` — document the database from the source code
 
 Export your model from Pull Schema, let Claude read the source code of the
@@ -71,6 +89,26 @@ model.
   something that exists waits for review. Every apply saves a model version
   first.
 
+## What this plugin runs, sends and fetches
+
+- **Connector:** Claude talks to `https://pullschema.com/mcp` only when you use a
+  Pull Schema tool, over HTTPS, with the OAuth token from your own sign-in. It
+  receives the arguments of each call (a model id, table names, the
+  documentation to write) — never your conversation. Privacy policy:
+  <https://pullschema.com/en/privacidade> (section 4-A).
+- **`pullschema-doc-do-codigo`:** its scripts (`extrair.py`, `aplicar.py`,
+  Python standard library only) read and write local files; they make no
+  network calls. Your source code never leaves your machine.
+- **`pullschema-configurar-sincronia`:** `descobrir.py` reads the repository's
+  files and runs read-only `git` commands (remote, branch) on your machine;
+  `gerar.py` writes one pipeline file. Neither makes network calls. The
+  pipeline it writes runs later in **your CI**: it downloads `evolve.sh` from
+  this project's public repository at a pinned tag
+  (`raw.githubusercontent.com/pullschema/pull/v1.5.2`) and sends the merged
+  database scripts to `https://pullschema.com`, authenticated with a token you
+  create and store as a CI secret.
+- No hooks, no telemetry, nothing installed on your machine.
+
 ---
 
 ## Em português
@@ -84,6 +122,8 @@ FKs que o banco não declara. Nada do que o DBA escreveu é apagado, e cada fras
 aponta a linha do código que a prova. O código não passa pelo Pull Schema.
 
 Instalação e passo a passo: <https://pullschema.com/ajuda/documentar-pelo-codigo>
+
+**O conector:** ao instalar o plugin, o Claude ganha também o conector do Pull Schema. Na primeira vez, você entra no Pull Schema pelo navegador e escolhe quais modelos o Claude alcança e se ele pode gravar documentação. Desconecte quando quiser em *Minha conta › Tokens*.
 
 **E para manter o modelo em sincronia com o repositório:** peça *"liga este
 repositório ao meu modelo do Pull Schema"*. A skill `pullschema-configurar-sincronia`
