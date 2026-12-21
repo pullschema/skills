@@ -5,7 +5,7 @@ description: Completes the documentation of a Pull Schema data model by reading 
 
 # Document the model from the code
 
-The DBA knows things the code does not say: why the table exists, who asked for it, what the business expects from it. The code knows things the DBA often cannot know: that `status` only ever receives 1, 2 and 9, that 9 means "cancelled by the customer", that `closed_at` is only filled by the midnight job, that `customer_id` points to `person.id` although the database declares no foreign key, that `notes` is never read by anyone.
+The DBA knows things the code does not say: why the table exists, who asked for it, what the business expects from it. The code knows things the DBA often cannot know: that `status` only ever receives 1, 2 and 9, that 9 means "cancelled by the customer", that `closed_at` is only filled by the midnight job, that `customer_id` points to the `id` of `person` although the database declares no foreign key, that `notes` is never read by anyone.
 
 The work is to join the two halves: **the documentation that already exists is the base, and the code is the evidence that completes it.** The result goes back into Pull Schema, where the DBA reviews it.
 
@@ -29,7 +29,7 @@ This work uses the `pullschema` tools (the connector that comes with this plugin
 ### 1. The two inputs
 
 - **The model:** `list_models` returns the id of each model the person made available. Confirm which one.
-- **The code:** the repository folder open in this session. On claude.ai, ask for a `.zip` of the source code.
+- **The code:** the repository folder open in this session. In a chat without a repository, ask the person to attach the source code as a compressed archive.
 
 Without code there is nothing this skill can add.
 
@@ -52,7 +52,7 @@ For each table, find where it is written, where it is read and which rules apply
 3. **Constants and enums** in the code that mirror the column — and what each value means.
 4. **Validation** — length, format, required, range, business uniqueness.
 5. **Screens** — the field label on the form is the best logical name there is.
-6. **Reads with joins** — `JOIN x ON x.id = t.column` with no declared FK is an implicit FK.
+6. **Reads with joins** — joining a column to the `id` of another table with no declared FK is an implicit FK.
 7. **Tests and fixtures** — they show real values and edge cases.
 
 Record the `file:line` of everything you will use. The evidence does not go into the description; it goes into the supplement.

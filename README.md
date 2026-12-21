@@ -136,4 +136,6 @@ o token de escrita, que você mesmo cria no CI.
 
 ---
 
-MIT License · © Excelência Setorial — [pullschema.com](https://pullschema.com)
+A [e-Setorial Business Analytics](https://e-setorial.com.br) product — [pullschema.com](https://pullschema.com)
+
+MIT License · © Excelência Setorial

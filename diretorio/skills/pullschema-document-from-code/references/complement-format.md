@@ -80,7 +80,7 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
   ],
   "findings": [
     { "type": "implicit_fk", "table": "orders", "column": "seller_id",
-      "text": "Every query joins it with users.id; the database declares no foreign key.",
+      "text": "Every query joins it with the id of users; the database declares no foreign key.",
       "evidence": ["src/Reports/Sales.php:57"] },
     { "type": "divergence", "table": "orders", "column": "status",
       "text": "Value 5 is in the database CHECK but no code writes or tests 5." },

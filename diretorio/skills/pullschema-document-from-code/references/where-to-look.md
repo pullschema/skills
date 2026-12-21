@@ -36,7 +36,7 @@ The field label on the form or the list: `<label>`, `placeholder`, translation k
 
 ### 6. Reads and joins
 
-`JOIN other ON other.id = t.column` and `WHERE t.column = other.id` reveal an implicit FK. Report queries reveal how the column is interpreted (sum, period filter, grouping) — and sometimes that it is interpreted two different ways in two reports, which is a divergence.
+A join or a filter that compares the column with the `id` of another table reveals an implicit FK. Report queries reveal how the column is interpreted (sum, period filter, grouping) — and sometimes that it is interpreted two different ways in two reports, which is a divergence.
 
 ### 7. Jobs, queues and integrations
 
@@ -50,8 +50,8 @@ Fixtures, seeds, factories: real values, edge cases and the expected meaning in 
 
 The grouping a team recognizes is the code's, not the table prefix's. Look, in this order:
 
-- the top-level folders or namespaces of the application (`src/Billing`, `com.acme.claims`, `app/Http/Controllers/Finance`);
-- the menu or the route table (`routes/web.php`, `urls.py`, the Angular/React router, the sidebar component) — the menu labels are the business names;
+- the top-level folders or namespaces of the application (`src/Billing`, `app/Http/Controllers/Finance`, a Java package per business area);
+- the menu or the route table (the routes file, the Angular/React router, the sidebar component) — the menu labels are the business names;
 - the modules of a monolith's build (Maven modules, .NET projects in the solution, Django apps, Rails engines);
 - per table, which of those modules **writes** it (INSERT/UPDATE, `save()`, repository) — that is its home area; a table written by one module and read by all is shared registry.
 
