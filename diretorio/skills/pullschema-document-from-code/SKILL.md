@@ -1,6 +1,6 @@
 ---
 name: pullschema-document-from-code
-description: Completes the documentation of a Pull Schema data model by reading the source code of the system that uses that database, through the Pull Schema connector tools — what each table, view and column means to the business, the values a column accepts and what each one means, when a column is filled, what NULL means, personal data (LGPD/GDPR), foreign keys the database never declared — without erasing anything the DBA already wrote, with evidence for every statement. Use whenever someone wants to document, enrich, review or check the data dictionary of a Pull Schema model against the code, even without saying "skill" — for example "document these tables from the source", "what does status 3 mean in the orders table", "fill the dictionary with the system's rules", "check whether the documentation matches the code".
+description: Completes the documentation of a Pull Schema data model by reading the source code of the system that uses that database, through the Pull Schema connector tools — what each table, view and column means to the business, the values a column accepts and what each one means, when a column is filled, what NULL means, personal data (LGPD/GDPR), foreign keys the database never declared, subject areas by module — without erasing anything the DBA already wrote, with evidence for every statement. Use whenever someone wants to document, enrich, review or check the data dictionary of a Pull Schema model against the code, even without saying "skill" — for example "document these tables from the source", "what does status 3 mean in the orders table", "fill the dictionary with the system's rules", "check whether the documentation matches the code".
 ---
 
 # Document the model from the code
@@ -35,7 +35,7 @@ Without code there is nothing this skill can add.
 
 ### 2. Check coverage and agree on the scope
 
-`model_coverage` shows, per table, how many columns already have a description. If the person did not say which tables, propose a cut: large models go in rounds of 10 to 15 tables, starting with the ones the code uses most (counting how often each table name appears in the repository is a good order). Tables hidden from the dictionary are left out automatically: in Pull Schema, hiding is how the DBA says that table goes to no AI at all.
+`model_coverage` shows, per table, how many columns already have a description. If the person did not say which tables, propose a cut: large models go in rounds of 10 to 15 tables, starting with the ones the code uses most (counting how often each table name appears in the repository is a good order). Tables hidden from the dictionary are left out automatically: in Pull Schema, hiding is how the DBA says that table goes to no AI at all. It also lists the subject areas that already exist (name, color, description, number of tables) and the areas of each table.
 
 ### 3. Read the sheets of the chosen tables
 
@@ -108,6 +108,17 @@ Things the code reveals that are not dictionary text go in `findings` — Pull S
 - `check_candidate` — a rule the code validates that the database could enforce (list of values, range);
 - `unused_column` — no read and no write anywhere in the code (say where you looked);
 - `secret` — a credential or key stored in clear text.
+
+## Subject areas
+
+A subject area is the drawing of one part of the system: the tables a team looks at together. They are often made from table-name prefixes (`TB_`, `CAD_`, `FIN_`), which puts the audit log next to the invoice because both start with `TB_`. The code knows the real grouping: **the modules** — the folders, namespaces, packages, menus, routes and screens that use each table. When the person asks to organize the model, or the areas `model_coverage` shows are clearly made by prefix, propose areas in the supplement's `subject_areas` block:
+
+- **Group by module**, not by prefix: a table goes to the area of the module that writes it; a table every module reads (person, company, parameter) goes to a shared area ("Registry", "Configuration") instead of being repeated everywhere.
+- **Name** in business language, in the model's base language, never a folder or class name. **Color** `#RRGGBB`, distinct between areas. **Description**: one to three sentences on what that part of the system does and who uses it.
+- An area that exists and fits gets `update` (tables going in, `remove_tables`, a better name with `rename_to`). One that does not exist gets `create`. Areas the DBA drew by hand and that make sense are left alone.
+- Between 5 and 30 tables per area is readable; split a module that is larger. Evidence is the folder or menu that defines the module.
+
+**Areas are always a proposal.** The connector never writes them: the DBA ticks area by area in Pull Schema, which saves a version first, adds the tables and lays them out itself (by layers of foreign keys, no AI cost). Tables coming out of an area stay in the model. The main area (all tables) and hidden areas are never touched.
 
 ## Care
 

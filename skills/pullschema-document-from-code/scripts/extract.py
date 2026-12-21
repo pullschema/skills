@@ -20,12 +20,16 @@ Usage:
       '*' = all): type, parameters, return, the trigger's table with event and
       timing, current description and the body, cut at --body characters
 
+  python3 extract.py MODEL.pullschema.json --subject-areas
+      the model's Subject Areas (except Main and hidden ones): color, description and
+      tables — to propose areas grouped by the code's modules (subject_areas block)
+
 Tables and routines marked as hidden in the dictionary (dd_visible = 0) are left OUT
 of the sheet: in Pull Schema, hiding a table is how the DBA says it goes to no AI
 at all. The sheet only says how many there were and their names.
 
 The Portuguese option names from before (--lista, --tabelas, --rotinas, --corpo,
---saida) keep working.
+--saida, --areas) keep working.
 
 Standard library only. Python 3.8+.
 """
@@ -134,6 +138,12 @@ def lista(d):
         print(f"| {chave(e)} | {e.get('entity_type', 'table')} | {len(cols)} | "
               f"{'yes' if not vazio(e.get('description')) else '—'} | {n_desc}/{len(cols)} |")
 
+    areas, membros = membros_por_area(d)
+    if areas:
+        print(f"\n{len(areas)} Subject Area(s) besides Main: "
+              + ", ".join(f"{s.get('name')} ({len(membros.get(s.get('name'), []))})" for s in areas)
+              + " — details with --subject-areas")
+
     rots = d.get("routines") or []
     if not rots:
         return
@@ -152,6 +162,54 @@ def lista(d):
     sem = sorted(chave_rotina(r) for r in vis if vazio(r.get("description")))
     if sem:
         print("\nWithout description: " + ", ".join(sem[:200]) + (f" … and {len(sem) - 200} more" if len(sem) > 200 else ""))
+
+
+def membros_por_area(d):
+    """name of each visible, non-Main area → its visible tables (owner.table), from the layouts or, failing
+    that, from each table's own subject_areas list."""
+    vis_id = {e.get("id"): e for e in d.get("entities", []) if e.get("dd_visible", 1)}
+    vis_nome = {}
+    for e in vis_id.values():
+        vis_nome.setdefault(e.get("physical_name"), e)
+    areas = [s for s in d.get("subject_areas") or [] if s.get("dd_visible", 1) and not s.get("is_main")]
+    out = {s.get("name"): [] for s in areas}
+    for lay in d.get("layouts") or []:
+        nome = lay.get("subject_area")
+        if nome not in out:
+            continue
+        for m in lay.get("members") or []:
+            if m.get("alias_seq"):
+                continue
+            e = vis_id.get(m.get("entity_id")) if m.get("entity_id") is not None else vis_nome.get(m.get("entity"))
+            if e is not None and chave(e) not in out[nome]:
+                out[nome].append(chave(e))
+    if not any(out.values()):
+        por_id = {s.get("id"): s.get("name") for s in areas}
+        for e in vis_id.values():
+            for ref in e.get("subject_areas") or []:
+                n = por_id.get(ref.get("id")) if isinstance(ref, dict) else None
+                if n in out and chave(e) not in out[n]:
+                    out[n].append(chave(e))
+    return areas, out
+
+
+def lista_areas(d):
+    areas, membros = membros_por_area(d)
+    ocultas = [s.get("name") for s in d.get("subject_areas") or [] if not s.get("dd_visible", 1) and not s.get("is_main")]
+    print(f"# {d['model'].get('name')} — {len(areas)} Subject Area(s) besides Main")
+    if ocultas:
+        print(f"\n{len(ocultas)} hidden in the dictionary, not to be touched: " + ", ".join(ocultas))
+    com = set()
+    for s in areas:
+        tabs = sorted(membros.get(s.get("name"), []))
+        com.update(tabs)
+        print(f"\n## {s.get('name')} · {s.get('color') or 'no color'} · {len(tabs)} table(s)")
+        print(f"Description: {corta(s['description'], 500) if not vazio(s.get('description')) else '(empty)'}")
+        if tabs:
+            print("Tables: " + ", ".join(tabs))
+    sem = sorted(chave(e) for e in d.get("entities", []) if e.get("dd_visible", 1) and chave(e) not in com)
+    if areas and sem:
+        print(f"\n## In no Subject Area — {len(sem)}\n" + ", ".join(sem))
 
 
 def ficha(d, pedidas, corpo=4000):
@@ -305,6 +363,8 @@ def main():
                     help="procedures, functions and triggers, separated by commas; '*' = all visible ones")
     ap.add_argument("--body", "--corpo", dest="corpo", type=int, default=4000,
                     help="cut for each routine's body and each view's SQL, in characters (default 4000)")
+    ap.add_argument("--subject-areas", "--areas", dest="areas", action="store_true",
+                    help="the Subject Areas (except Main and hidden ones) with color, description and tables")
     ap.add_argument("--output", "--saida", dest="saida", help="writes to a file instead of printing")
     a = ap.parse_args()
     d = carregar(a.arquivo)
@@ -314,7 +374,9 @@ def main():
         ficha(d, [t.strip() for t in a.tabelas.split(",") if t.strip()], max(200, a.corpo))
     if a.rotinas:
         ficha_rotinas(d, [t.strip() for t in a.rotinas.split(",") if t.strip()], max(200, a.corpo))
-    if a.lista or not (a.tabelas or a.rotinas):
+    if a.areas:
+        lista_areas(d)
+    if a.lista or not (a.tabelas or a.rotinas or a.areas):
         lista(d)
 
 

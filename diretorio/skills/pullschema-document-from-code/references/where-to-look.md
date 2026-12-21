@@ -46,6 +46,17 @@ Schedulers, workers, queue consumers, webhooks: who fills columns "by themselves
 
 Fixtures, seeds, factories: real values, edge cases and the expected meaning in assertions (`assertEquals(9, order.status)` after cancelling).
 
+## Modules, for subject areas
+
+The grouping a team recognizes is the code's, not the table prefix's. Look, in this order:
+
+- the top-level folders or namespaces of the application (`src/Billing`, `com.acme.claims`, `app/Http/Controllers/Finance`);
+- the menu or the route table (`routes/web.php`, `urls.py`, the Angular/React router, the sidebar component) — the menu labels are the business names;
+- the modules of a monolith's build (Maven modules, .NET projects in the solution, Django apps, Rails engines);
+- per table, which of those modules **writes** it (INSERT/UPDATE, `save()`, repository) — that is its home area; a table written by one module and read by all is shared registry.
+
+Counting, per module, the tables it writes gives the areas; the evidence for an area is the folder or menu that defines it.
+
 ## Unused column
 
 Only claim it after searching for the column name across the whole repository (including SQL inside strings, views, procedures and reports) and finding no read and no write. Say where you looked. A column read only through `SELECT *` is not "unused" — it has no known use.

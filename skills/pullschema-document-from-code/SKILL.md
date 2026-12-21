@@ -1,6 +1,6 @@
 ---
 name: pullschema-document-from-code
-description: Completes the documentation of a Pull Schema data model (an exported .pullschema.json or .ersetorial.json file, or the model itself through the Pull Schema connector) by reading the source code of the system that uses that database — what each table, view, column and routine means to the business, accepted values and their meaning, when a column is filled, what NULL means, personal data (LGPD/GDPR), undeclared foreign keys — without erasing anything the DBA already wrote, and returns a .pullschema.json ready to import again plus a review report with the evidence for every statement. Use whenever there is a Pull Schema model and the code of a system and the person wants to document, enrich, review or check the data dictionary against the code, even without saying "skill" or "Pull Schema" — for example "document these tables from the source", "what does status 3 mean in the orders table", "fill the dictionary with the system's rules", "check whether the documentation matches the code".
+description: Completes the documentation of a Pull Schema data model (an exported .pullschema.json or .ersetorial.json file, or the model itself through the Pull Schema connector) by reading the source code of the system that uses that database — what each table, view, column and routine means to the business, accepted values and their meaning, when a column is filled, what NULL means, personal data (LGPD/GDPR), undeclared foreign keys, subject areas by module — without erasing anything the DBA already wrote, and returns a .pullschema.json ready to import again plus a review report with the evidence for every statement. Use whenever there is a Pull Schema model and the code of a system and the person wants to document, enrich, review or check the data dictionary against the code, even without saying "skill" or "Pull Schema" — for example "document these tables from the source", "what does status 3 mean in the orders table", "fill the dictionary with the system's rules", "check whether the documentation matches the code".
 ---
 
 # Document the model from the code
@@ -29,6 +29,7 @@ If the `pullschema` tools are available in this conversation (the Pull Schema co
 - `list_models` → the model id (routines, for now, only through the file workflow below); `model_coverage` instead of `extract.py --list`; `describe_tables` (up to 15 per call) instead of `extract.py --tables`. The sheet from the connector does not show who wrote each description nor the view's SQL: find the view's definition in the repository.
 - Write the supplement as below and send it to `preview_documentation`: it returns what would go in and the `stamp`. Then call `write_documentation` with the same supplement and the stamp, instead of `apply.py`.
 - The rules are the same as `apply.py`, enforced by the server. Corrections are never applied by the agent (except over AI-written text, when `current_text` matches): they, the questions and the findings wait for the DBA's review in the model itself (Import documentation › From the agent). Tell the person when you deliver.
+- `model_coverage` also lists the subject areas that already exist and each table's areas; send area proposals in the `subject_areas` block of the same supplement (see "Subject areas" below). The agent never creates or changes an area: they always wait for the DBA's tick.
 - If the write answers that the documentation changed after the preview, run the preview again and write with the new stamp.
 
 Reading works on every plan; writing needs the Professional plan or the 14-day trial. Without the tools, follow the file workflow below — it stays free on every plan.
@@ -142,6 +143,23 @@ Things the code reveals that are not dictionary text go in `findings` — they d
 - `unused_column` — no read and no write anywhere in the code (say where you looked);
 - `secret` — a credential or key stored in clear text.
 
+## Subject areas
+
+A subject area is the drawing of one part of the system: the tables a team looks at together. They are often made from table-name prefixes (`TB_`, `CAD_`, `FIN_`), which puts the audit log next to the invoice because both start with `TB_`. The code knows the real grouping: **the modules** — the folders, namespaces, packages, menus, routes and screens that use each table.
+
+```bash
+python3 scripts/extract.py MODEL.pullschema.json --subject-areas
+```
+
+shows the areas that exist (except Main, which holds everything, and the hidden ones), with color, description and tables, plus the tables in no area. Then, in the supplement's `subject_areas` block:
+
+- **Group by module**, not by prefix: a table goes to the area of the module that writes it; a table every module reads (person, company, parameter) goes to a shared area ("Registry", "Configuration") instead of being repeated everywhere.
+- **Name** in business language, in the model's base language ("Billing", "Claims"), never a folder or class name. **Color** `#RRGGBB`, distinct between areas. **Description**: one to three sentences on what that part of the system does and who uses it.
+- An area that exists and fits gets `update` (tables going in, `remove_tables`, a better name with `rename_to`, a description with the same actions as tables). One that does not exist gets `create`. Areas the DBA drew by hand and that make sense are left alone: say nothing about them.
+- Between 5 and 30 tables per area is readable; split a module that is larger. Evidence is the folder or menu that defines the module.
+
+**Areas are always a proposal.** Neither `apply.py` nor the connector writes them: the DBA ticks area by area in Pull Schema (⇩ Import doc), which saves a version first, adds the tables and lays them out itself (by layers of foreign keys, no AI cost). Tables coming out of an area stay in the model and in Main. Main and hidden areas are never touched.
+
 ## Care
 
 - **Never copy a secret from the code.** Password, access key, configuration token: describe what it is ("access key of the payment provider, read from the environment"), never the value — not in the description, not in the report.
@@ -163,7 +181,7 @@ For large models, work in rounds: each round applies over the previous round's `
 
 ## Files in this skill
 
-- `scripts/extract.py` — coverage and compact sheet (tables, views and routines).
+- `scripts/extract.py` — coverage, compact sheet (tables, views and routines) and the subject areas.
 - `scripts/apply.py` — deterministic merge + report.
 - `references/complement-format.md` — the supplement format, with an example. Read it before writing.
 - `references/where-to-look.md` — search recipes per language/framework.

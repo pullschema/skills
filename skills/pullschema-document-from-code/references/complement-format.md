@@ -5,7 +5,7 @@ List only what has something to add — a table, column or routine you leave out
 
 Versions: `1` has `tables` (views go in `tables`, like a table) and `findings`; `2` adds
 `routines` (procedure, function and trigger). Write `2` when there are routines; a version `1`
-supplement is still accepted.
+supplement is still accepted. `3` adds `subject_areas` (below); write `3` when there are areas.
 
 The older Portuguese form of this format (`"formato": "pullschema/complemento-doc"`, with keys
 such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere and means the same.
@@ -15,7 +15,7 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
 ```json
 {
   "format": "pullschema/doc-supplement",
-  "version": 2,
+  "version": 3,
   "model": "the model's name, as in the file (cross-check)",
   "source": "the repository read and, if any, the commit — e.g. sales-service @ 4f2a91c",
   "tables": [
@@ -90,6 +90,26 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
       "evidence": ["trigger body, lines 3-9"]
     }
   ],
+  "subject_areas": [
+    {
+      "subject_area": "Sales",
+      "action": "create",
+      "color": "#2E86AB",
+      "description": { "action": "fill", "text": "Orders from quote to approval, used by the sales team and the order desk." },
+      "tables": ["orders", "order_item", "quote"],
+      "confidence": "high",
+      "evidence": ["src/Sales/ (module)", "menu Sales › Orders"]
+    },
+    {
+      "subject_area": "TB_",
+      "action": "update",
+      "rename_to": "Registry",
+      "description": { "action": "correct", "current_text": "Tables with the TB_ prefix.", "text": "Customers, sellers and products, read by every module." },
+      "tables": ["customer"],
+      "remove_tables": ["TB_AUDIT_LOG"],
+      "evidence": ["src/Registry/ (module)"]
+    }
+  ],
   "findings": [
     { "type": "implicit_fk", "table": "orders", "column": "seller_id",
       "text": "Every query joins it with users.id; the database declares no foreign key.",
@@ -107,7 +127,7 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
 | field | where | required | rule |
 |---|---|---|---|
 | `format` | root | yes | always `pullschema/doc-supplement` |
-| `version` | root | yes | `1` (tables) or `2` (tables and routines) |
+| `version` | root | yes | `1` (tables), `2` (and routines) or `3` (and subject areas) |
 | `model` | root | no | model name; you are warned if it does not match the file |
 | `source` | root | no | what was read; it goes into the report |
 | `table` | table | yes | **physical** name, as on the sheet; views go here too |
@@ -128,6 +148,11 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
 | `parameters` | routine | no | list of `{name, description}`; becomes "Parâmetros: @a = …; @b = …." |
 | `returns` | routine | no | what the function returns, in words; becomes "Retorna: …." |
 | `reads` / `writes` | routine | no | lists of physical table names; become "Lê: …." and "Grava: …." |
+| `subject_area` | subject area | yes | the area's name; matches the model's ignoring case and spaces at the ends |
+| `action` | subject area | no | `create` · `update`; without it, `update` if the area exists and `create` if not |
+| `rename_to` | subject area | no | new name (up to 120 characters); refused if another area has it |
+| `color` | subject area | no | `#RRGGBB`, distinct between areas |
+| `tables` / `remove_tables` | subject area | no | physical names (`owner.table` when names repeat); tables removed stay in the model and in Main |
 | `findings[].type` | root | yes | `implicit_fk` · `divergence` · `check_candidate` · `unused_column` · `secret` · `other` |
 
 The labelled lines ("Valores aceitos:", "Parâmetros:", "Retorna:", "Lê:", "Grava:") are written
@@ -148,6 +173,15 @@ Copy the name from the sheet anyway: what gets written always uses the model's n
 The labelled lines of routines (and the columns' "Valores aceitos:") go in once: if the
 description already has a line with that label and it is different from yours, it is not
 replaced — it becomes a proposal for the DBA.
+
+## Subject areas
+
+`subject_areas` (version `3`) proposes how to group the tables: one entry per area, grouped by the
+**code's modules** (folders, namespaces, menus, routes), not by the table-name prefix. It is
+**always a proposal**: nothing in this block goes in until the DBA ticks the area in Pull Schema
+(⇩ Import doc), which saves a version first and lays out the tables itself. Main (the area with
+every table) and areas hidden from the dictionary are refused. An area that is already as you
+propose produces nothing. Say nothing about an area that is fine as it is.
 
 ## Length
 
