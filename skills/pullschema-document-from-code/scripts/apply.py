@@ -1,0 +1,553 @@
+#!/usr/bin/env python3
+"""
+Merges a documentation supplement into a model exported from Pull Schema.
+
+    python3 apply.py MODEL.pullschema.json SUPPLEMENT.json \
+        [--output MODEL.completed.pullschema.json] [--report review-report.md] \
+        [--name "model name on import"] [--accept-corrections] [--include-low] [--force-names]
+
+Why the merge is a script and not Claude editing the JSON by hand: the file is
+megabytes long, and the rules that protect the DBA's work must hold the same
+way every time, not "most of the time". Claude decides WHAT to say (in the
+supplement); this script decides, deterministically, WHERE and WHETHER it goes in.
+
+The rules:
+  · existing text belongs to the DBA (or was accepted by them) and is never erased:
+    "fill" only writes into an empty field (with text, it becomes a proposal);
+    "append" adds a paragraph; "correct" replaces the text ONLY with --accept-corrections and ONLY if the
+    current text is still what the supplement says it was (otherwise someone changed
+    it in between, and the correction becomes only a proposal in the report);
+  · "low" confidence does not go into the model (unless --include-low): it becomes
+    a question for the DBA in the report;
+  · a logical name only goes in where it still equals the physical name (never curated);
+  · a personal-data class only goes in where it is "nenhum" (none);
+  · a table hidden from the dictionary (dd_visible = 0) is not touched;
+  · a table, column or routine that does not exist in the model is refused and listed —
+    it is the sign that someone (maybe Claude itself) misread; names match
+    ignoring spaces at the ends (some DDL has columns with a trailing space)
+    and, on SQL Server, ignoring case — but the name written is the model's;
+  · routines (version 2): procedure, function and trigger, matched by type, name and
+    owner; parameters, return value, what they read and write become labelled lines
+    at the end of the description, like the columns' "Valores aceitos:" line;
+  · running twice duplicates nothing.
+
+The supplement may use the English keys (format pullschema/doc-supplement) or the
+Portuguese ones (pullschema/complemento-doc); both mean the same.
+
+Standard library only. Python 3.8+.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+CLASSES_LGPD = {"nenhum", "identificador", "quase_identificador", "sensivel", "financeiro", "segredo_negocio"}
+ACOES = {"preencher", "complementar", "corrigir", "manter"}
+# description_origin do modelo: dba (uma pessoa), ia (a IA do Pull Schema), agente (skill,
+# Importar doc, MCP); sem o campo = desconhecida, tratada como do DBA.
+ORIGENS_MAQUINA = {"ia", "agente"}
+CONFIANCAS = {"alta", "media", "baixa"}
+TETO_DESCRICAO = 4000
+ROTULO_VALORES = "Valores aceitos:"
+VERSAO_MAX = 2                     # 1 = tabelas e colunas; 2 = + rotinas
+TIPOS_ROTINA = {"procedure", "function", "trigger"}
+# campo do complemento → (rótulo da linha na descrição, nome do campo no relatório)
+LINHAS_ROTINA = (("parametros", "Parâmetros:", "parameters"), ("retorno", "Retorna:", "returns"),
+                 ("le", "Lê:", "reads"), ("grava", "Grava:", "writes"))
+# dialetos em que o nome não diferencia maiúsculas (a collation padrão do SQL Server)
+SEM_CAIXA = {"sqlserver"}
+
+
+# The supplement in English (pullschema/doc-supplement) becomes the Portuguese one this script
+# has always read. Mirror of Services\Import\ComplementoEmIngles in Pull Schema: change one,
+# change the other (test_importar_doc checks both on the same example).
+CHAVES_EN = {
+    "format": "formato", "version": "versao", "model": "modelo", "source": "fonte",
+    "tables": "tabelas", "table": "tabela", "columns": "colunas", "column": "coluna",
+    "description": "descricao", "action": "acao", "text": "texto", "current_text": "texto_atual",
+    "values": "valores", "value": "valor", "meaning": "significado", "logical_name": "nome_logico",
+    "personal_data": "dados_pessoais", "class": "classe", "purpose": "finalidade",
+    "confidence": "confianca", "evidence": "evidencias", "findings": "achados", "type": "tipo",
+    "routines": "rotinas", "routine": "rotina", "parameters": "parametros", "name": "nome",
+    "returns": "retorno", "reads": "le", "writes": "grava",
+}
+ACOES_EN = {"fill": "preencher", "append": "complementar", "correct": "corrigir", "keep": "manter"}
+CONFIANCAS_EN = {"high": "alta", "medium": "media", "low": "baixa"}
+CLASSES_EN = {"none": "nenhum", "identifier": "identificador", "quasi_identifier": "quase_identificador",
+              "sensitive": "sensivel", "financial": "financeiro", "trade_secret": "segredo_negocio"}
+ACHADOS_EN = {"implicit_fk": "fk_implicita", "divergence": "divergencia", "check_candidate": "candidato_check",
+              "unused_column": "coluna_sem_uso", "secret": "segredo", "other": "outro"}
+
+
+def _chaves(v):
+    if isinstance(v, list):
+        return [_chaves(x) for x in v]
+    if not isinstance(v, dict):
+        return v
+    out = {}
+    for k, x in v.items():
+        pt = CHAVES_EN.get(k, k) if isinstance(k, str) else k
+        if pt != k and pt in v:
+            continue                                   # both languages: the Portuguese key wins
+        out[pt] = _chaves(x)
+    return out
+
+
+def _valores(o):
+    if isinstance(o.get("confianca"), str):
+        o["confianca"] = CONFIANCAS_EN.get(o["confianca"], o["confianca"])
+    d = o.get("descricao")
+    if isinstance(d, dict) and isinstance(d.get("acao"), str):
+        d["acao"] = ACOES_EN.get(d["acao"], d["acao"])
+    dp = o.get("dados_pessoais")
+    if isinstance(dp, dict) and isinstance(dp.get("classe"), str):
+        dp["classe"] = CLASSES_EN.get(dp["classe"], dp["classe"])
+    return o
+
+
+def para_portugues(d):
+    if not isinstance(d, dict) or d.get("format") != "pullschema/doc-supplement":
+        return d
+    p = _chaves(d)
+    p["formato"] = "pullschema/complemento-doc"
+    for lista in ("tabelas", "rotinas"):
+        for obj in p.get(lista) or []:
+            if isinstance(obj, dict):
+                _valores(obj)
+                for c in obj.get("colunas") or []:
+                    if isinstance(c, dict):
+                        _valores(c)
+    for a in p.get("achados") or []:
+        if isinstance(a, dict) and isinstance(a.get("tipo"), str):
+            a["tipo"] = ACHADOS_EN.get(a["tipo"], a["tipo"])
+    return p
+
+
+def norm(s):
+    return re.sub(r"\s+", " ", str(s or "")).strip().casefold()
+
+
+def vazio(s):
+    return s is None or str(s).strip() == ""
+
+
+def chave_nome(s, sem_caixa):
+    """O nome como o casamento o vê: sem espaço nas pontas e, no SQL Server, sem caixa."""
+    s = str(s if s is not None else "").strip()
+    return s.casefold() if sem_caixa else s
+
+
+class Relatorio:
+    def __init__(self):
+        self.aplicados = []      # (alvo, campo, detalhe)
+        self.propostas = []      # (alvo, motivo, texto)
+        self.perguntas = []      # (alvo, texto) — confiança baixa
+        self.recusas = []        # (alvo, motivo)
+        self.avisos = []
+        self.traducoes = set()
+
+    def md(self, d, comp, args, saida):
+        m = d["model"]
+        L = []
+        L.append(f"# Review — documentation completed from the code\n")
+        L.append(f"- Model: **{m.get('name')}** ({m.get('target_dbms')}, base language {m.get('base_lang') or 'pt'})")
+        if comp.get("fonte"):
+            L.append(f"- Code read: {comp['fonte']}")
+        L.append(f"- File to import: `{os.path.basename(saida)}`")
+        L.append(f"- Options: corrections {'accepted' if args.aceitar_correcoes else 'only proposed'}, "
+                 f"low confidence {'included' if args.incluir_baixa else 'kept out of the model'}\n")
+        L.append(f"**{len(self.aplicados)}** change(s) applied · **{len(self.propostas)}** proposal(s) "
+                 f"to decide · **{len(self.perguntas)}** question(s) for the DBA · **{len(self.recusas)}** refusal(s)\n")
+        if self.recusas:
+            L.append("## Refused (not in the model, hidden or invalid)\n")
+            for alvo, motivo in self.recusas:
+                L.append(f"- `{alvo}` — {motivo}")
+            L.append("")
+        if self.propostas:
+            L.append("## For the DBA to decide (not applied)\n")
+            for alvo, motivo, texto in self.propostas:
+                L.append(f"- `{alvo}` — {motivo}\n  > {texto}")
+            L.append("")
+        if self.perguntas:
+            L.append("## Questions (low confidence — the code suggests, but does not prove)\n")
+            for alvo, texto in self.perguntas:
+                L.append(f"- `{alvo}` — {texto}")
+            L.append("")
+        achados = comp.get("achados") or []
+        if achados:
+            L.append("## Findings in the code (they do not change the model)\n")
+            por_tipo = {}
+            for a in achados:
+                por_tipo.setdefault(a.get("tipo", "outro"), []).append(a)
+            nomes = {"fk_implicita": "Implicit FKs (the code joins, the database does not declare)",
+                     "divergencia": "Divergences between the documentation and the code",
+                     "candidato_check": "Candidates for a validation rule / CHECK",
+                     "coluna_sem_uso": "Columns the code does not use",
+                     "segredo": "Secrets and credentials",
+                     "outro": "Other"}
+            for tipo, itens in por_tipo.items():
+                L.append(f"### {nomes.get(tipo, tipo)}\n")
+                for a in itens:
+                    alvo = a.get("tabela", "?") + (f".{a['coluna']}" if a.get("coluna") else "")
+                    ev = "; ".join(a.get("evidencias") or [])
+                    L.append(f"- `{alvo}` — {a.get('texto', '')}" + (f"  \n  _evidence: {ev}_" if ev else ""))
+                L.append("")
+        if self.traducoes:
+            L.append("## Translations left behind\n")
+            L.append("The model has translated descriptions of these objects, and the base text changed. "
+                     "The old translation is still there: review it or translate again in the app.\n")
+            for t in sorted(self.traducoes):
+                L.append(f"- `{t}`")
+            L.append("")
+        if self.avisos:
+            L.append("## Warnings\n")
+            L += [f"- {a}" for a in self.avisos]
+            L.append("")
+        L.append("## Applied\n")
+        L.append("| object | field | what went in |")
+        L.append("|---|---|---|")
+        for alvo, campo, det in self.aplicados:
+            det = " ".join(str(det).split()).replace("|", "\\|")
+            L.append(f"| `{alvo}` | {campo} | {det[:220] + ('…' if len(det) > 220 else '')} |")
+        return "\n".join(L) + "\n"
+
+
+def mesclar_descricao(atual, prop, alvo, conf, rel, args, origem=None):
+    """Devolve o novo texto (ou o atual, se nada muda). `origem` é o description_origin do objeto."""
+    if not prop:
+        return atual
+    acao = prop.get("acao", "complementar")
+    texto = (prop.get("texto") or "").strip()
+    if acao not in ACOES:
+        rel.recusas.append((alvo, f"unknown action {acao!r} (valid: {', '.join(sorted(ACOES))})"))
+        return atual
+    if acao == "manter" or not texto:
+        return atual
+    if conf == "baixa" and not args.incluir_baixa:
+        rel.perguntas.append((alvo, texto))
+        return atual
+    if acao == "corrigir":
+        if norm(texto) == norm(atual):
+            return atual                              # a correção já entrou numa rodada anterior
+        if vazio(atual):
+            rel.aplicados.append((alvo, "description", texto))
+            return texto
+        confere = norm(prop.get("texto_atual")) == norm(atual)
+        # texto escrito por IA (nossa ou de um agente) se corrige sem marcar; o do DBA, nunca
+        de_maquina = origem in ORIGENS_MAQUINA and confere
+        if not args.aceitar_correcoes and not de_maquina:
+            rel.propostas.append((alvo, "correction of the current description (use --accept-corrections to apply it)", texto))
+            return atual
+        if not confere:
+            rel.propostas.append((alvo, "correction NOT applied: the description changed since it was read "
+                                        "(current_text does not match)", texto))
+            return atual
+        rel.aplicados.append((alvo, "description (corrected; the text was AI-written)" if de_maquina and not args.aceitar_correcoes
+                              else "description (corrected)", texto))
+        return texto
+    # preencher / complementar
+    if vazio(atual):
+        rel.aplicados.append((alvo, "description", texto))
+        return texto
+    if norm(texto) in norm(atual):
+        return atual                                  # já entrou numa rodada anterior
+    if acao == "preencher":
+        rel.propostas.append((alvo, "fill only writes into an empty field, and this one has text "
+                                    "(use append to add to it)", texto))
+        return atual
+    novo = atual.rstrip() + "\n\n" + texto
+    rel.aplicados.append((alvo, "description (appended)", texto))
+    return novo
+
+
+def linha_de_valores(valores):
+    """Um parágrafo só: `Valores aceitos: a = …; b = ….`
+
+    Uma linha por valor seria mais bonita, mas o dicionário em HTML do Pull
+    Schema (e o COMMENT do banco, e boa parte dos relatórios) junta as quebras
+    de linha — a lista virava "- a — … - b — …". O `;` é o separador, então
+    um `;` dentro do significado vira vírgula para a lista não ficar ambígua."""
+    partes = []
+    for v in valores:
+        val = str(v.get("valor", "")).strip()
+        sig = " ".join(str(v.get("significado", "")).split()).replace(";", ",").rstrip(".")
+        if not val:
+            continue
+        partes.append(f"{val} = {sig}" if sig else val)
+    return f"{ROTULO_VALORES} " + "; ".join(partes) + "." if partes else ""
+
+
+def linha_da_rotina(campo, v):
+    """A linha rotulada de um campo da rotina, ou "" se não há o que dizer."""
+    rotulo = dict((c, r) for c, r, _ in LINHAS_ROTINA)[campo]
+    if campo == "parametros":
+        partes = []
+        for p in v if isinstance(v, list) else []:
+            if not isinstance(p, dict):
+                continue
+            nome = str(p.get("nome", "")).strip()
+            sig = " ".join(str(p.get("descricao", "")).split()).replace(";", ",").rstrip(".")
+            if nome:
+                partes.append(f"{nome} = {sig}" if sig else nome)
+        return f"{rotulo} " + "; ".join(partes) + "." if partes else ""
+    if campo == "retorno":
+        t = " ".join(str(v or "").split()).rstrip(".")
+        return f"{rotulo} {t}." if t else ""
+    nomes = [str(x).strip() for x in (v if isinstance(v, list) else []) if str(x).strip()]
+    return f"{rotulo} " + ", ".join(nomes) + "." if nomes else ""
+
+
+def origem_depois(antes, novo, origem):
+    """A origem da descrição depois da mescla. Texto do DBA com um parágrafo do agente
+    acrescentado continua do DBA — senão a próxima leitura poderia trocá-lo inteiro."""
+    if novo == antes:
+        return origem
+    if vazio(antes):
+        return "agente"
+    if norm(novo).startswith(norm(antes)):            # complemento ou linha rotulada
+        return "agente" if origem in ORIGENS_MAQUINA else origem
+    return "agente"                                   # correção: o texto inteiro é outro
+
+
+def acrescentar_linha(novo, linha, rotulo, campo_rel, alvo, conf, rel, args):
+    """Põe a linha rotulada no fim da descrição — uma vez só, como os valores aceitos."""
+    if conf == "baixa" and not args.incluir_baixa:
+        rel.perguntas.append((alvo, linha))
+        return novo
+    if rotulo.casefold() in norm(novo):
+        if norm(linha) not in norm(novo):
+            rel.propostas.append((alvo, f"the description already has a «{rotulo}» line; the one from the code is different", linha))
+        return novo
+    rel.aplicados.append((alvo, campo_rel, linha))
+    return (novo.rstrip() + "\n\n" + linha) if not vazio(novo) else linha
+
+
+def aplicar_rotina(r, rt, alvo, rel, args):
+    conf = rt.get("confianca", "media")
+    if conf not in CONFIANCAS:
+        rel.avisos.append(f"`{alvo}`: unknown confidence {conf!r}, treated as medium")
+        conf = "media"
+    antes = r.get("description")
+    novo = mesclar_descricao(antes, rt.get("descricao"), alvo, conf, rel, args, r.get("description_origin"))
+    for campo, rotulo, campo_rel in LINHAS_ROTINA:
+        linha = linha_da_rotina(campo, rt.get(campo))
+        if linha:
+            novo = acrescentar_linha(novo, linha, rotulo, campo_rel, alvo, conf, rel, args)
+    if novo != antes:
+        if len(novo) > TETO_DESCRICAO:
+            rel.avisos.append(f"`{alvo}`: description with {len(novo)} characters — long for a dictionary")
+        r["description_origin"] = origem_depois(antes, novo, r.get("description_origin"))
+        r["description"] = novo
+
+
+def aplicar_coluna(e, a, c, rel, args, trad):
+    alvo = f"{e['physical_name']}.{a['physical_name']}"
+    conf = c.get("confianca", "media")
+    if conf not in CONFIANCAS:
+        rel.avisos.append(f"`{alvo}`: unknown confidence {conf!r}, treated as medium")
+        conf = "media"
+    antes = a.get("description")
+    novo = mesclar_descricao(antes, c.get("descricao"), alvo, conf, rel, args, a.get("description_origin"))
+    if c.get("valores"):
+        linha = linha_de_valores(c["valores"])
+        if linha:
+            if conf == "baixa" and not args.incluir_baixa:
+                rel.perguntas.append((alvo, linha))
+            elif ROTULO_VALORES.casefold() in norm(novo):
+                if norm(linha) not in norm(novo):
+                    rel.propostas.append((alvo, "the description already has a list of values; the one from the code is different", linha))
+            else:
+                novo = (novo.rstrip() + "\n\n" + linha) if not vazio(novo) else linha
+                rel.aplicados.append((alvo, "accepted values", linha))
+    if novo != antes:
+        if len(novo) > TETO_DESCRICAO:
+            rel.avisos.append(f"`{alvo}`: description with {len(novo)} characters — long for a dictionary")
+        a["description_origin"] = origem_depois(antes, novo, a.get("description_origin"))
+        a["description"] = novo
+        if ("attribute", e["physical_name"], a["physical_name"]) in trad:
+            rel.traducoes.add(alvo)
+
+    nl = (c.get("nome_logico") or "").strip()
+    if nl and nl != a.get("logical_name"):
+        if conf == "baixa" and not args.incluir_baixa:
+            rel.perguntas.append((alvo, f"logical name: {nl}"))
+        elif a.get("logical_name") in (None, "", a["physical_name"]) or args.forcar_nomes:
+            rel.aplicados.append((alvo, "logical name", f"{a.get('logical_name')} → {nl}"))
+            a["logical_name"] = nl[:190]
+        else:
+            rel.propostas.append((alvo, f"logical name already curated ({a.get('logical_name')!r}); the code suggests another", nl))
+
+    dp = c.get("dados_pessoais") or {}
+    classe = (dp.get("classe") or "").strip()
+    if classe:
+        if classe not in CLASSES_LGPD:
+            rel.recusas.append((alvo, f"personal-data class {classe!r} does not exist (valid: {', '.join(sorted(CLASSES_LGPD))})"))
+        elif conf == "baixa" and not args.incluir_baixa:
+            rel.perguntas.append((alvo, f"personal data: {classe} — {dp.get('finalidade', '')}"))
+        elif (a.get("personal_data_class") or "nenhum") == "nenhum":
+            if classe != "nenhum":
+                a["personal_data_class"] = classe
+                rel.aplicados.append((alvo, "personal-data class", classe))
+            fin = (dp.get("finalidade") or "").strip()
+            if fin and vazio(a.get("personal_data_purpose")):
+                a["personal_data_purpose"] = fin[:500]
+                rel.aplicados.append((alvo, "personal-data purpose", fin))
+        elif a.get("personal_data_class") != classe:
+            rel.propostas.append((alvo, f"personal-data class already set ({a['personal_data_class']}); the code suggests another", classe))
+
+
+def mesmo_modelo(do_complemento, do_arquivo):
+    """O nome do modelo no complemento confere com o do arquivo? Sem caixa e sem espaço nas pontas, e um pode começar
+    pelo outro: o --nome deste script acrescenta ao nome ("WBC" → "WBC (teste A-b)"), e o par seguinte, que é certo,
+    avisava "modelo trocado". Mesma regra do ImportarDocumentacao::mesmoModelo()."""
+    a = str(do_complemento or "").strip().casefold()
+    b = str(do_arquivo or "").strip().casefold()
+    return a == b or (a != "" and b != "" and (a.startswith(b) or b.startswith(a)))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # the Portuguese option names from before keep working
+    ap.add_argument("modelo", metavar="model")
+    ap.add_argument("complemento", metavar="supplement")
+    ap.add_argument("--output", "--saida", dest="saida")
+    ap.add_argument("--report", "--relatorio", dest="relatorio")
+    ap.add_argument("--name", "--nome", dest="nome", help="renames the model in the file (useful when importing it as a new model)")
+    ap.add_argument("--accept-corrections", "--aceitar-correcoes", dest="aceitar_correcoes", action="store_true")
+    ap.add_argument("--include-low", "--incluir-baixa", dest="incluir_baixa", action="store_true")
+    ap.add_argument("--force-names", "--forcar-nomes", dest="forcar_nomes", action="store_true")
+    args = ap.parse_args()
+
+    with open(args.modelo, encoding="utf-8") as f:
+        d = json.load(f)
+    if d.get("format") not in ("pullschema/model", "er-setorial/model"):
+        sys.exit("The first file is not a Pull Schema export.")
+    with open(args.complemento, encoding="utf-8") as f:
+        comp = json.load(f)
+    comp = para_portugues(comp)
+    if comp.get("formato") != "pullschema/complemento-doc":
+        sys.exit("The second file is not a supplement (format = pullschema/doc-supplement).")
+    if int(comp.get("versao") or 1) > VERSAO_MAX:
+        sys.exit(f"The supplement is in version {comp.get('versao')} of the format, and this script reads up to {VERSAO_MAX}.")
+
+    base = re.sub(r"(\.pullschema)?\.json$", "", args.modelo)
+    saida = args.saida or base + ".completed.pullschema.json"
+    relpath = args.relatorio or os.path.join(os.path.dirname(saida) or ".", "review-report.md")
+    rel = Relatorio()
+
+    if comp.get("modelo") and not mesmo_modelo(comp["modelo"], d["model"].get("name")):
+        rel.avisos.append(f"the supplement says it belongs to model {comp['modelo']!r}, and the file is "
+                          f"{d['model'].get('name')!r} — check that it is the right pair")
+
+    trad = set()
+    for t in d.get("translations") or []:
+        if t.get("field") != "description":
+            continue
+        ref = t.get("ref") or {}
+        if t.get("object") == "entity":
+            trad.add(("entity", ref.get("table")))
+        elif t.get("object") == "attribute":
+            trad.add(("attribute", ref.get("table"), ref.get("column")))
+
+    sem_caixa = str(d["model"].get("target_dbms") or "").lower() in SEM_CAIXA
+    ch = lambda s: chave_nome(s, sem_caixa)
+    por_nome, por_chave = {}, {}
+    for e in d.get("entities", []):
+        k = f"{e['owner']}.{e['physical_name']}" if e.get("owner") else e["physical_name"]
+        por_nome.setdefault(k, e)
+        por_nome.setdefault(e["physical_name"], e)
+        if e.get("owner"):
+            por_chave.setdefault((ch(e["owner"]), ch(e["physical_name"])), e)
+        por_chave.setdefault((None, ch(e["physical_name"])), e)
+
+    for t in comp.get("tabelas") or []:
+        nome = (t.get("tabela") or "").strip()
+        if t.get("owner"):
+            nome = f"{t['owner']}.{nome}"
+        e = por_nome.get(nome)
+        if e is None:
+            e = por_chave.get((ch(t["owner"]) if t.get("owner") else None, ch(t.get("tabela"))))
+        if e is None:
+            rel.recusas.append((nome or "?", "table does not exist in the model"))
+            continue
+        if not e.get("dd_visible", 1):
+            rel.recusas.append((nome, "table hidden from the dictionary — not documented by AI"))
+            continue
+        conf = t.get("confianca", "media")
+        antes = e.get("description")
+        e["description"] = mesclar_descricao(antes, t.get("descricao"), nome, conf, rel, args, e.get("description_origin"))
+        if e["description"] != antes:
+            e["description_origin"] = origem_depois(antes, e["description"], e.get("description_origin"))
+        if e["description"] != antes and ("entity", e["physical_name"]) in trad:
+            rel.traducoes.add(nome)
+        nl = (t.get("nome_logico") or "").strip()
+        if nl and nl != e.get("logical_name"):
+            if conf == "baixa" and not args.incluir_baixa:
+                rel.perguntas.append((nome, f"logical name: {nl}"))
+            elif e.get("logical_name") in (None, "", e["physical_name"]) or args.forcar_nomes:
+                rel.aplicados.append((nome, "logical name", f"{e.get('logical_name')} → {nl}"))
+                e["logical_name"] = nl[:190]
+            else:
+                rel.propostas.append((nome, f"logical name already curated ({e.get('logical_name')!r})", nl))
+        cols = {a["physical_name"]: a for a in e.get("attributes", [])}
+        cols_chave = {}
+        for a in e.get("attributes", []):
+            cols_chave.setdefault(ch(a["physical_name"]), a)
+        for c in t.get("colunas") or []:
+            a = cols.get((c.get("coluna") or "").strip())
+            if a is None:
+                a = cols_chave.get(ch(c.get("coluna") or ""))
+            if a is None:
+                rel.recusas.append((f"{nome}.{c.get('coluna')}", "column does not exist in the table"))
+                continue
+            aplicar_coluna(e, a, c, rel, args, trad)
+
+    # rotinas (versão 2): por tipo + owner + nome; sem owner, a primeira daquele tipo e nome
+    rot_com, rot_sem = {}, {}
+    for r in d.get("routines") or []:
+        if r.get("owner"):
+            rot_com.setdefault((r.get("kind"), ch(r["owner"]), ch(r.get("name"))), r)
+        rot_sem.setdefault((r.get("kind"), ch(r.get("name"))), r)
+    for rt in comp.get("rotinas") or []:
+        tipo = str(rt.get("tipo") or "").strip().lower()
+        nome = str(rt.get("rotina") or "").strip()
+        dono = str(rt.get("owner") or "").strip()
+        citado = f"{tipo or '?'} {dono + '.' if dono else ''}{nome or '?'}"
+        if tipo not in TIPOS_ROTINA:
+            rel.recusas.append((citado, f"invalid routine type (valid: {', '.join(sorted(TIPOS_ROTINA))})"))
+            continue
+        r = None
+        if dono:
+            r = rot_com.get((tipo, ch(dono), ch(nome)))
+            # o modelo sem owner declarado (o comum no SQL Server: dbo implícito) aceita o owner citado
+            if r is None and (rot_sem.get((tipo, ch(nome))) or {}).get("owner") in (None, ""):
+                r = rot_sem.get((tipo, ch(nome)))
+        else:
+            r = rot_sem.get((tipo, ch(nome)))
+        if r is None:
+            rel.recusas.append((citado, "routine does not exist in the model"))
+            continue
+        alvo = f"{tipo} {r['owner'] + '.' if r.get('owner') else ''}{r['name']}"
+        if not r.get("dd_visible", 1):
+            rel.recusas.append((alvo, "routine hidden from the dictionary — not documented by AI"))
+            continue
+        aplicar_rotina(r, rt, alvo, rel, args)
+
+    if args.nome:
+        d["model"]["name"] = args.nome[:120]
+
+    with open(saida, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+    with open(relpath, "w", encoding="utf-8") as f:
+        f.write(rel.md(d, comp, args, saida))
+    print(f"{len(rel.aplicados)} applied, {len(rel.propostas)} proposal(s), {len(rel.perguntas)} question(s), "
+          f"{len(rel.recusas)} refusal(s)")
+    print(f"model:  {saida}")
+    print(f"report: {relpath}")
+    if rel.recusas:
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

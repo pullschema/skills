@@ -25,7 +25,7 @@ of the Professional plan (14-day trial on every new account).
 Disconnect at any time in Pull Schema under *My account › Tokens*.
 Guide: <https://pullschema.com/en/ajuda/conectar-um-agente>
 
-## `pullschema-doc-do-codigo` — document the database from the source code
+## `pullschema-document-from-code` — document the database from the source code
 
 Export your model from Pull Schema, let Claude read the source code of the
 system that uses that database, and bring the documentation back: the values a
@@ -42,7 +42,7 @@ effect).
   in a review report. Low-confidence guesses become questions, not text.
 - **The code never goes to Pull Schema.** Claude reads it on your side; what
   comes back is a small JSON file with the documentation.
-- The merge is a deterministic script (`scripts/aplicar.py`, Python standard
+- The merge is a deterministic script (`scripts/apply.py`, Python standard
   library only), not the model editing a multi-megabyte JSON by hand.
 
 ### Install
@@ -56,10 +56,10 @@ effect).
 
 **claude.ai** (Settings → Capabilities → Skills) — upload the zip from
 <https://pullschema.com/baixar/skill-doc-do-codigo>, or zip the
-`skills/pullschema-doc-do-codigo` folder yourself (the folder must be at the
+`skills/pullschema-document-from-code` folder yourself (the folder must be at the
 root of the zip).
 
-**By hand** — copy `skills/pullschema-doc-do-codigo` into `~/.claude/skills/`.
+**By hand** — copy `skills/pullschema-document-from-code` into `~/.claude/skills/`.
 
 Then just ask, for example: *"document these tables from the source code"*,
 *"what does status 3 mean in the orders table?"*, *"check whether the data
@@ -68,11 +68,13 @@ dictionary matches the code"*.
 Step-by-step guide, in English, Portuguese and Spanish:
 <https://pullschema.com/en/ajuda/documentar-pelo-codigo>
 
-The skill's instructions are written in Portuguese; Claude follows them in any
-conversation language and writes the documentation in the model's base
-language.
+The skills are written in English; Claude follows them in any conversation
+language and writes the documentation in the model's base language. Since
+2.0.0 the connector's tools, the scripts' options and the supplement format
+(`pullschema/doc-supplement`) are in English too; the Portuguese names from
+before keep working.
 
-## `pullschema-configurar-sincronia` — keep the model in sync with the repository
+## `pullschema-configure-sync` — keep the model in sync with the repository
 
 Ask *"connect this repository to my Pull Schema model"* and Claude finds where the
 database scripts live (an SSDT `.sqlproj`, Flyway migrations, a folder of `.sql`),
@@ -96,12 +98,12 @@ model.
   receives the arguments of each call (a model id, table names, the
   documentation to write) — never your conversation. Privacy policy:
   <https://pullschema.com/en/privacidade> (section 4-A).
-- **`pullschema-doc-do-codigo`:** its scripts (`extrair.py`, `aplicar.py`,
+- **`pullschema-document-from-code`:** its scripts (`extract.py`, `apply.py`,
   Python standard library only) read and write local files; they make no
   network calls. Your source code never leaves your machine.
-- **`pullschema-configurar-sincronia`:** `descobrir.py` reads the repository's
+- **`pullschema-configure-sync`:** `discover.py` reads the repository's
   files and runs read-only `git` commands (remote, branch) on your machine;
-  `gerar.py` writes one pipeline file. Neither makes network calls. The
+  `generate.py` writes one pipeline file. Neither makes network calls. The
   pipeline it writes runs later in **your CI**: it downloads `evolve.sh` from
   this project's public repository at a pinned tag
   (`raw.githubusercontent.com/pullschema/pull/v1.5.2`) and sends the merged
@@ -126,7 +128,7 @@ Instalação e passo a passo: <https://pullschema.com/ajuda/documentar-pelo-codi
 **O conector:** ao instalar o plugin, o Claude ganha também o conector do Pull Schema. Na primeira vez, você entra no Pull Schema pelo navegador e escolhe quais modelos o Claude alcança e se ele pode gravar documentação. Desconecte quando quiser em *Minha conta › Tokens*.
 
 **E para manter o modelo em sincronia com o repositório:** peça *"liga este
-repositório ao meu modelo do Pull Schema"*. A skill `pullschema-configurar-sincronia`
+repositório ao meu modelo do Pull Schema"*. A skill `pullschema-configure-sync`
 acha os scripts do banco (SSDT, Flyway, pasta de `.sql`), o CI (GitHub, Azure
 DevOps, GitLab) e o dialeto, e escreve o arquivo do pipeline que manda ao modelo
 cada mudança mergeada. Não há nada para instalar na sua máquina. O único segredo é

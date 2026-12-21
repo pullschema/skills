@@ -1,7 +1,7 @@
 {
   "name": "pullschema",
   "description": "Pull Schema for Claude: a connector that lets Claude read your data models (tables, columns, keys, documentation) and write documentation back, plus two skills — document the data dictionary from the source code (never erasing what the DBA wrote, with file:line evidence) and connect a repository to the model so every merged database script reaches it through CI.",
-  "version": "1.5.0",
+  "version": "2.0.0",
   "author": {
     "name": "Pull Schema",
     "url": "https://pullschema.com"
