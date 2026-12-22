@@ -68,6 +68,9 @@ dictionary matches the code"*.
 Step-by-step guide, in English, Portuguese and Spanish:
 <https://pullschema.com/en/ajuda/documentar-pelo-codigo>
 
+Use cases, with an example request for each, and the connector's tools:
+<https://pullschema.com/en/claude>
+
 The skills are written in English; Claude follows them in any conversation
 language and writes the documentation in the model's base language. Since
 2.0.0 the connector's tools, the scripts' options and the supplement format

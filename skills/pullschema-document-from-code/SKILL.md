@@ -26,7 +26,11 @@ The temptation to avoid is sounding complete. A dictionary with ten correct stat
 
 If the `pullschema` tools are available in this conversation (the Pull Schema connector for agents), use them instead of the files — it is the same work, on the live model:
 
-- `list_models` → the model id (routines, for now, only through the file workflow below); `model_coverage` instead of `extract.py --list`; `describe_tables` (up to 15 per call) instead of `extract.py --tables`. The sheet from the connector does not show who wrote each description nor the view's SQL: find the view's definition in the repository.
+- `list_models` → the model id; `model_coverage` instead of `extract.py --list`; `describe_tables` (up to 15 per call) instead of `extract.py --tables`. A view brings its SQL in `view_sql`, cut at `body_chars` (default 4000; `total_chars` says how long it was when cut).
+- `describe_subject_area` (model + area name, 15 tables per page) gives a module's description and the sheet of all its tables in one call — start a module there instead of hunting for its tables. A table marked `context: true` also sits in the module areas listed in `also_in`: the model does not record which area owns it, so decide from the code.
+- Routines: `list_routines` instead of the routine part of `extract.py --list` (counts per type, one line per routine, `kind` filters); `describe_routines` (up to 15 names per call) instead of `extract.py --routines … --body`: parameters, return, the trigger's table, timing and events, the current description and the body cut at `body_chars`. Document them in the `routines` block of the same supplement (`version` 2, or 3 with areas).
+- Every description on these sheets carries `description_origin`: `ai` (Pull Schema's AI) or `agent` (an outside agent) is machine-written and a correction the code proves goes in when `current_text` matches; `dba` and `unknown` are the DBA's, and a correction waits for their tick. Propose a correction the same way in both cases — the origin only tells you what to expect.
+- A view's SQL or a routine's body that mentions a table hidden in the dictionary comes back empty with `withheld`: read that definition in the repository, and never name the hidden table in the supplement.
 - Write the supplement as below and send it to `preview_documentation`: it returns what would go in and the `stamp`. Then call `write_documentation` with the same supplement and the stamp, instead of `apply.py`.
 - The rules are the same as `apply.py`, enforced by the server. Corrections are never applied by the agent (except over AI-written text, when `current_text` matches): they, the questions and the findings wait for the DBA's review in the model itself (Import documentation › From the agent). Tell the person when you deliver.
 - `model_coverage` also lists the subject areas that already exist and each table's areas; send area proposals in the `subject_areas` block of the same supplement (see "Subject areas" below). The agent never creates or changes an area: they always wait for the DBA's tick.
@@ -173,7 +177,7 @@ It reads SQL writes, ORM mappings and the model's own procedures and triggers, g
 ## Care
 
 - **Never copy a secret from the code.** Password, access key, configuration token: describe what it is ("access key of the payment provider, read from the environment"), never the value — not in the description, not in the report.
-- **A hidden table** (`dd_visible = 0`) is not documented; the script refuses it.
+- **A hidden table** (`dd_visible = 0`) is not documented, nor are its triggers; the script refuses them.
 - The file's `reference_data` block may contain rows of real data. You do not need it to document.
 - If the model has translations (`translations`), the translations of descriptions that changed become outdated; the report lists which.
 

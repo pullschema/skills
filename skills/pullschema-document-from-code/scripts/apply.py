@@ -21,7 +21,7 @@ The rules:
     a question for the DBA in the report;
   · a logical name only goes in where it still equals the physical name (never curated);
   · a personal-data class only goes in where it is "nenhum" (none);
-  · a table hidden from the dictionary (dd_visible = 0) is not touched;
+  · a table hidden from the dictionary (dd_visible = 0) is not touched, nor are its triggers;
   · a table, column or routine that does not exist in the model is refused and listed —
     it is the sign that someone (maybe Claude itself) misread; names match
     ignoring spaces at the ends (some DDL has columns with a trailing space)
@@ -859,6 +859,7 @@ def main():
 
     # rotinas (versão 2): por tipo + owner + nome; sem owner, a primeira daquele tipo e nome
     rot_com, rot_sem = {}, {}
+    ent_oculta = {str(e["id"]) for e in d.get("entities", []) if e.get("id") is not None and not e.get("dd_visible", 1)}
     for r in d.get("routines") or []:
         if r.get("owner"):
             rot_com.setdefault((r.get("kind"), ch(r["owner"]), ch(r.get("name"))), r)
@@ -885,6 +886,10 @@ def main():
         alvo = f"{tipo} {r['owner'] + '.' if r.get('owner') else ''}{r['name']}"
         if not r.get("dd_visible", 1):
             rel.recusas.append((alvo, "routine hidden from the dictionary — not documented by AI"))
+            continue
+        # o trigger de uma tabela oculta é tão oculto quanto ela
+        if tipo == "trigger" and r.get("trigger_entity_id") and str(r["trigger_entity_id"]) in ent_oculta:
+            rel.recusas.append((alvo, "trigger on a hidden table — not documented by AI"))
             continue
         aplicar_rotina(r, rt, alvo, rel, args)
 

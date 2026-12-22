@@ -1,12 +1,12 @@
 {
   "name": "pullschema",
   "description": "Pull Schema for Claude: a connector that lets Claude read your data models (tables, columns, keys, documentation) and write documentation back, plus two skills — document the data dictionary from the source code (never erasing what the DBA wrote, with file:line evidence; it also proposes subject areas grouped by the code's modules) and connect a repository to the model so every merged database script reaches it through CI.",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "author": {
     "name": "Pull Schema",
     "url": "https://pullschema.com"
   },
-  "homepage": "https://pullschema.com/en/ajuda/documentar-pelo-codigo",
+  "homepage": "https://pullschema.com/en/claude?utm_source=claude-plugin",
   "repository": "https://github.com/pullschema/skills",
   "license": "MIT",
   "keywords": [
