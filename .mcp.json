@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "pullschema": {
-      "type": "http",
-      "url": "https://pullschema.com/mcp"
-    }
-  }
-}

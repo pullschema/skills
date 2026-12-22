@@ -9,11 +9,22 @@ work with it.
 
 ## The connector — Claude reads and documents your models directly
 
-Installing this plugin also adds the **Pull Schema connector** (`.mcp.json`,
-a remote MCP server at `https://pullschema.com/mcp`). The first time Claude uses
-it, you sign in to Pull Schema in the browser and choose, on a consent screen,
-which models Claude can reach and whether it may write documentation. No token
-to copy, nothing stored in this repository.
+The **Pull Schema connector** is a remote MCP server at
+`https://pullschema.com/mcp`. This plugin does not add it, so that nobody who
+already has it ends up with two copies. Connect it once:
+
+- **Already added Pull Schema in claude.ai** (Settings → Connectors)? Then Claude
+  Code signed in with the same account already has it. Nothing to do.
+- **Otherwise**, in Claude Code:
+
+  ```
+  claude mcp add --transport http pullschema https://pullschema.com/mcp
+  ```
+
+The first time Claude uses it, you sign in to Pull Schema in the browser and
+choose, on a consent screen, which models Claude can reach and whether it may
+write documentation. No token to copy, nothing stored in this repository. The
+skills work without it too, from a model file exported from Pull Schema.
 
 With it, Claude can list your models and how much is documented, read up to 15
 tables at a time, search tables and columns, run the model checker, compare
@@ -96,8 +107,8 @@ model.
 
 ## What this plugin runs, sends and fetches
 
-- **Connector:** Claude talks to `https://pullschema.com/mcp` only when you use a
-  Pull Schema tool, over HTTPS, with the OAuth token from your own sign-in. It
+- **Connector** (connected separately, see above): Claude talks to
+  `https://pullschema.com/mcp` only when you use a Pull Schema tool, over HTTPS, with the OAuth token from your own sign-in. It
   receives the arguments of each call (a model id, table names, the
   documentation to write) — never your conversation. Privacy policy:
   <https://pullschema.com/en/privacidade> (section 4-A).
@@ -128,7 +139,7 @@ aponta a linha do código que a prova. O código não passa pelo Pull Schema.
 
 Instalação e passo a passo: <https://pullschema.com/ajuda/documentar-pelo-codigo>
 
-**O conector:** ao instalar o plugin, o Claude ganha também o conector do Pull Schema. Na primeira vez, você entra no Pull Schema pelo navegador e escolhe quais modelos o Claude alcança e se ele pode gravar documentação. Desconecte quando quiser em *Minha conta › Tokens*.
+**O conector:** o plugin não o adiciona, para quem já o tem não ficar com dois. Se você já ligou o Pull Schema no claude.ai (Configurações › Conectores), o Claude Code entrado com a mesma conta já o tem. Senão, rode `claude mcp add --transport http pullschema https://pullschema.com/mcp`. Na primeira vez, você entra no Pull Schema pelo navegador e escolhe quais modelos o Claude alcança e se ele pode gravar documentação. Desconecte quando quiser em *Minha conta › Tokens*.
 
 **E para manter o modelo em sincronia com o repositório:** peça *"liga este
 repositório ao meu modelo do Pull Schema"*. A skill `pullschema-configure-sync`

@@ -38,6 +38,8 @@ If the `pullschema` tools are available in this conversation (the Pull Schema co
 
 Reading works on every plan; writing needs the Professional plan or the 14-day trial. Without the tools, follow the file workflow below — it stays free on every plan.
 
+The connector is not part of this skill or its plugin. If the person wants the live model instead of files, it is connected once: in claude.ai (Settings → Connectors → Pull Schema), which Claude Code signed in with the same account picks up, or in Claude Code with `claude mcp add --transport http pullschema https://pullschema.com/mcp`. If a Pull Schema connector already appears, even one waiting for sign-in, do not add another: two copies of the same server only add a second login and confusion.
+
 ## The workflow with files
 
 The scripts are in `scripts/` next to this file. They are Python 3 with the standard library only.

@@ -10,7 +10,7 @@
     {
       "name": "pullschema",
       "source": "./",
-      "description": "Pull Schema for Claude: a connector that lets Claude read your data models (tables, columns, keys, documentation) and write documentation back, plus two skills — document the data dictionary from the source code (never erasing what the DBA wrote, with file:line evidence; it also proposes subject areas grouped by the code's modules) and connect a repository to the model so every merged database script reaches it through CI.",
+      "description": "Pull Schema for Claude: two skills that work with the Pull Schema connector (connected once in claude.ai or with claude mcp add, so it is never added twice) or with an exported model file — document the data dictionary from the source code (never erasing what the DBA wrote, with file:line evidence; it also proposes subject areas grouped by the code's modules) and connect a repository to the model so every merged database script reaches it through CI.",
       "author": {
         "name": "Pull Schema",
         "url": "https://pullschema.com"
