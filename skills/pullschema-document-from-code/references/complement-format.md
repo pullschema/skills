@@ -97,6 +97,7 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
       "color": "#2E86AB",
       "description": { "action": "fill", "text": "Orders from quote to approval, used by the sales team and the order desk." },
       "tables": ["orders", "order_item", "quote"],
+      "context_tables": ["customer"],
       "confidence": "high",
       "evidence": ["src/Sales/ (module)", "menu Sales › Orders"]
     },
@@ -108,6 +109,11 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
       "tables": ["customer"],
       "remove_tables": ["TB_AUDIT_LOG"],
       "evidence": ["src/Registry/ (module)"]
+    },
+    {
+      "subject_area": "TB_ (old)",
+      "action": "delete",
+      "evidence": ["prefix area; its tables are now in Sales and Registry"]
     }
   ],
   "findings": [
@@ -149,10 +155,11 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
 | `returns` | routine | no | what the function returns, in words; becomes "Retorna: …." |
 | `reads` / `writes` | routine | no | lists of physical table names; become "Lê: …." and "Grava: …." |
 | `subject_area` | subject area | yes | the area's name; matches the model's ignoring case and spaces at the ends |
-| `action` | subject area | no | `create` · `update`; without it, `update` if the area exists and `create` if not |
+| `action` | subject area | no | `create` · `update` · `delete`; without it, `update` if the area exists and `create` if not. `delete` takes only the name (and evidence): the area goes, its tables stay in the model and in Main |
 | `rename_to` | subject area | no | new name (up to 120 characters); refused if another area has it |
 | `color` | subject area | no | `#RRGGBB`, distinct between areas |
-| `tables` / `remove_tables` | subject area | no | physical names (`owner.table` when names repeat); tables removed stay in the model and in Main |
+| `tables` / `remove_tables` | subject area | no | physical names (`owner.table` when names repeat); tables removed stay in the model and in Main. Views are names too and can be listed |
+| `context_tables` | subject area | no | tables owned by ANOTHER area that this drawing needs for context (the company, the user, the currency). They go into the area like the others, are never taken out by `remove_tables`, and do not count as "the same table in two areas" |
 | `findings[].type` | root | yes | `implicit_fk` · `divergence` · `check_candidate` · `unused_column` · `secret` · `other` |
 
 The labelled lines ("Valores aceitos:", "Parâmetros:", "Retorna:", "Lê:", "Grava:") are written
@@ -182,6 +189,19 @@ replaced — it becomes a proposal for the DBA.
 (⇩ Import doc), which saves a version first and lays out the tables itself. Main (the area with
 every table) and areas hidden from the dictionary are refused. An area that is already as you
 propose produces nothing. Say nothing about an area that is fine as it is.
+
+- **One owner area per table.** A table every module reads (company, user, currency, language)
+  belongs to a shared registry area; in the other areas where the drawing needs it, list it under
+  `context_tables` — not in `tables`, and no `remove_tables` to take it out of areas that already
+  show it.
+- **Old areas left over** (prefix areas whose tables now live in your areas): `delete`. The screen
+  shows, for each deleted area, which tables would end up only in Main.
+- **The area's description:** `correct` without `current_text` is accepted here (the screen shows
+  today's text next to yours, and the DBA ticks it); if you send `current_text`, it must match.
+- **Warnings, not refusals** — the preview and `apply.py` point out: an area outside 5–30 tables,
+  the same table in the `tables` of two areas, a color repeated, and an existing area that nobody
+  mentioned whose tables would all be in other areas (propose `delete` for it, or leave it if it is
+  an overview the DBA drew on purpose).
 
 ## Length
 

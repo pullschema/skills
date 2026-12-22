@@ -22,7 +22,10 @@ Usage:
 
   python3 extract.py MODEL.pullschema.json --subject-areas
       the model's Subject Areas (except Main and hidden ones): color, description and
-      tables — to propose areas grouped by the code's modules (subject_areas block)
+      tables — to propose areas grouped by the code's modules (subject_areas block).
+      Also flags overview areas (leave them alone) and prefix areas, lists the tables
+      that sit in 3 or more areas (context candidates), counts tables by name prefix
+      and shows pairs of areas that overlap a lot
 
 Tables and routines marked as hidden in the dictionary (dd_visible = 0) are left OUT
 of the sheet: in Pull Schema, hiding a table is how the DBA says it goes to no AI
@@ -36,6 +39,7 @@ Standard library only. Python 3.8+.
 import argparse
 import json
 import sys
+import textwrap
 
 
 def carregar(caminho):
@@ -193,23 +197,97 @@ def membros_por_area(d):
     return areas, out
 
 
+def _quebra(nomes, recuo="  "):
+    """A lista em linhas de ~110 caracteres: a área de 1.674 tabelas numa linha só não se lê."""
+    return textwrap.fill(", ".join(nomes), width=110, initial_indent=recuo, subsequent_indent=recuo,
+                         break_long_words=False, break_on_hyphens=False)
+
+
+def _sem_dono(n):
+    return n.rsplit(".", 1)[-1]
+
+
+def _prefixo(n):
+    b = _sem_dono(n)
+    return b.split("_", 1)[0].upper() + "_" if "_" in b else ""
+
+
 def lista_areas(d):
+    """As áreas que existem, para propor as do código: cor, descrição, tabelas — e o que ajuda a decidir:
+    área de visão geral (não se mexe), área de prefixo (candidata a update ou delete), tabela em muitas áreas
+    (candidata a contexto), contagem por prefixo e pares de áreas que quase se repetem."""
     areas, membros = membros_por_area(d)
     ocultas = [s.get("name") for s in d.get("subject_areas") or [] if not s.get("dd_visible", 1) and not s.get("is_main")]
-    print(f"# {d['model'].get('name')} — {len(areas)} Subject Area(s) besides Main")
+    vis = [e for e in d.get("entities", []) if e.get("dd_visible", 1)]
+    total = len(vis) or 1
+    visao = max(60, total // 4)          # área com isso ou mais é visão geral do modelo
+    print(f"# {d['model'].get('name')} — {len(areas)} Subject Area(s) besides Main · {len(vis)} visible table(s)")
+    sem_owner = sum(1 for e in vis if not e.get("owner"))
+    if 0 < sem_owner < len(vis):
+        print(f"\nNote: {sem_owner} table(s) have no owner in the model and are listed without it (the others as owner.table). "
+              f"In the supplement, the bare name works for both.")
     if ocultas:
         print(f"\n{len(ocultas)} hidden in the dictionary, not to be touched: " + ", ".join(ocultas))
-    com = set()
+    com, quantas = set(), {}
+    rotulos = {}
     for s in areas:
         tabs = sorted(membros.get(s.get("name"), []))
+        if len(tabs) < visao:                # a visão geral tem tudo: não conta para "tabela em muitas áreas"
+            for t in tabs:
+                quantas[t] = quantas.get(t, 0) + 1
         com.update(tabs)
-        print(f"\n## {s.get('name')} · {s.get('color') or 'no color'} · {len(tabs)} table(s)")
+        r = []
+        if len(tabs) >= visao:
+            r.append("OVERVIEW — leave it alone")
+        else:
+            pref = {}
+            for t in tabs:
+                pref[_prefixo(t)] = pref.get(_prefixo(t), 0) + 1
+            top = max(pref.items(), key=lambda x: x[1]) if pref else ("", 0)
+            if top[0] and len(tabs) >= 3 and top[1] >= 0.8 * len(tabs):
+                r.append(f"prefix area ({top[0]}*)")
+        rotulos[s.get("name")] = r
+    print("\n| area | tables | color | kind |\n|---|---|---|---|")
+    for s in areas:
+        print(f"| {s.get('name')} | {len(membros.get(s.get('name'), []))} | {s.get('color') or '—'} | {'; '.join(rotulos[s.get('name')]) or '—'} |")
+    for s in areas:
+        tabs = sorted(membros.get(s.get("name"), []))
+        print(f"\n## {s.get('name')} · {s.get('color') or 'no color'} · {len(tabs)} table(s)"
+              + (f" · {'; '.join(rotulos[s.get('name')])}" if rotulos[s.get("name")] else ""))
         print(f"Description: {corta(s['description'], 500) if not vazio(s.get('description')) else '(empty)'}")
-        if tabs:
-            print("Tables: " + ", ".join(tabs))
-    sem = sorted(chave(e) for e in d.get("entities", []) if e.get("dd_visible", 1) and chave(e) not in com)
+        if tabs and len(tabs) < visao:
+            print("Tables:\n" + _quebra(tabs))
+        elif tabs:
+            print(f"Tables: {len(tabs)} — overview, list omitted")
+    comuns = sorted(((n, t) for t, n in quantas.items() if n >= 3), key=lambda x: (-x[0], x[1]))
+    if comuns:
+        print(f"\n## Tables in 3 or more areas — {len(comuns)} (drawing context: give each ONE owner area and list it "
+              f"in the others under context_tables)")
+        print(_quebra([f"{t}\u00a0({n})" for n, t in comuns[:80]]) + (f"\n  … and {len(comuns) - 80} more" if len(comuns) > 80 else ""))
+    pref = {}
+    for e in vis:
+        pref[_prefixo(chave(e))] = pref.get(_prefixo(chave(e)), 0) + 1
+    pref.pop("", None)
+    if pref:
+        tops = sorted(pref.items(), key=lambda x: (-x[1], x[0]))[:40]
+        print("\n## Tables by name prefix (top 40)\n" + _quebra([f"{p}*\u00a0{n}" for p, n in tops]))
+    pares = []
+    nomes = [s.get("name") for s in areas if 0 < len(membros.get(s.get("name"), [])) < visao]
+    for i, a in enumerate(nomes):
+        ma = set(membros[a])
+        for b in nomes[i + 1:]:
+            mb = set(membros[b])
+            j = len(ma & mb) / len(ma | mb)
+            if j >= 0.5 or (ma <= mb or mb <= ma):
+                pares.append((j, a, b, len(ma & mb)))
+    if pares:
+        pares.sort(key=lambda x: -x[0])
+        print("\n## Areas that overlap a lot (Jaccard ≥ 0.5, or one inside the other) — candidates to merge or delete")
+        for j, a, b, n in pares[:60]:
+            print(f"- {a} × {b}: {n} table(s) in common ({j:.0%})")
+    sem = sorted(chave(e) for e in vis if chave(e) not in com)
     if areas and sem:
-        print(f"\n## In no Subject Area — {len(sem)}\n" + ", ".join(sem))
+        print(f"\n## In no Subject Area — {len(sem)}\n" + _quebra(sem))
 
 
 def ficha(d, pedidas, corpo=4000):

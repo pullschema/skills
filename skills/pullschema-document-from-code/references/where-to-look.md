@@ -51,9 +51,11 @@ Fixtures, seeds, factories: real values, edge cases and the expected meaning in 
 The grouping a team recognizes is the code's, not the table prefix's. Look, in this order:
 
 - the top-level folders or namespaces of the application (`src/Billing`, `com.acme.claims`, `app/Http/Controllers/Finance`);
-- the menu or the route table (`routes/web.php`, `urls.py`, the Angular/React router, the sidebar component) — the menu labels are the business names;
+- the menu or the route table (`routes/web.php`, `urls.py`, the Angular/React router, the sidebar component) — the menu labels are the business names. In many older systems the menu lives in the DATABASE (MENU, MENU_IDIOMA, FUNCIONALIDADE tables), not in the code: read it there if you can, only to name the areas; it is optional;
 - the modules of a monolith's build (Maven modules, .NET projects in the solution, Django apps, Rails engines);
 - per table, which of those modules **writes** it (INSERT/UPDATE, `save()`, repository) — that is its home area; a table written by one module and read by all is shared registry.
+
+`scripts/writers.py CODE_DIR --model MODEL.pullschema.json` does that count for you: SQL writes, ORM mappings and the model's own procedures and triggers, grouped by the folder of the nearest project file (.csproj, package.json, pom.xml…), into a CSV with the owner module of each table. A hand-rolled data layer that receives the table name (`makeSql.doInsert("ORDERS")`, `repo.Save("ORDERS", …)`) needs `--pattern` with that call and one group for the name. What is still without a write is loaded by procedure, ETL or dynamic SQL: place it by name family with `medium` confidence, or ask.
 
 Counting, per module, the tables it writes gives the areas; the evidence for an area is the folder or menu that defines it.
 

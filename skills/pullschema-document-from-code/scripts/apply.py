@@ -57,8 +57,9 @@ LINHAS_ROTINA = (("parametros", "Parâmetros:", "parameters"), ("retorno", "Reto
                  ("le", "Lê:", "reads"), ("grava", "Grava:", "writes"))
 # dialetos em que o nome não diferencia maiúsculas (a collation padrão do SQL Server)
 SEM_CAIXA = {"sqlserver"}
-ACOES_AREA = ("criar", "alterar")    # "" = a que couber: alterar se o nome existe, senão criar
+ACOES_AREA = ("criar", "alterar", "apagar")   # "" = a que couber: alterar se o nome existe, senão criar
 TETO_NOME_AREA = 120
+AREA_MIN, AREA_MAX = 5, 30         # de 5 a 30 tabelas uma área se lê; fora disso, aviso
 
 
 # The supplement in English (pullschema/doc-supplement) becomes the Portuguese one this script
@@ -74,9 +75,9 @@ CHAVES_EN = {
     "routines": "rotinas", "routine": "rotina", "parameters": "parametros", "name": "nome",
     "returns": "retorno", "reads": "le", "writes": "grava",
     "subject_areas": "areas", "subject_area": "area", "rename_to": "renomear_para", "color": "cor",
-    "remove_tables": "tirar_tabelas",
+    "remove_tables": "tirar_tabelas", "context_tables": "tabelas_contexto",
 }
-ACOES_AREA_EN = {"create": "criar", "update": "alterar"}
+ACOES_AREA_EN = {"create": "criar", "update": "alterar", "delete": "apagar"}
 ACOES_EN = {"fill": "preencher", "append": "complementar", "correct": "corrigir", "keep": "manter"}
 CONFIANCAS_EN = {"high": "alta", "medium": "media", "low": "baixa"}
 CLASSES_EN = {"none": "nenhum", "identifier": "identificador", "quasi_identifier": "quase_identificador",
@@ -156,6 +157,7 @@ class Relatorio:
         self.recusas = []        # (alvo, motivo)
         self.avisos = []
         self.traducoes = set()
+        self.areas = []          # as subject areas propostas (deltas), para a seção delas
 
     def md(self, d, comp, args, saida):
         m = d["model"]
@@ -174,11 +176,14 @@ class Relatorio:
             for alvo, motivo in self.recusas:
                 L.append(f"- `{alvo}` — {motivo}")
             L.append("")
-        if self.propostas:
+        outras = [p for p in self.propostas if not (p[0].startswith("SA «") and p[1].startswith("subject area proposal"))]
+        if outras:
             L.append("## For the DBA to decide (not applied)\n")
-            for alvo, motivo, texto in self.propostas:
+            for alvo, motivo, texto in outras:
                 L.append(f"- `{alvo}` — {motivo}\n  > {texto}")
             L.append("")
+        if self.areas:
+            L += secao_areas(self.areas)
         if self.perguntas:
             L.append("## Questions (low confidence — the code suggests, but does not prove)\n")
             for alvo, texto in self.perguntas:
@@ -416,12 +421,17 @@ def junta_espacos(s):
 
 
 def resumo_area(d):
-    """A área numa linha, sem palavra de idioma nenhum — o texto da proposta, igual ao do Pull Schema."""
+    """A área numa linha, sem palavra de idioma nenhum — o texto da proposta, igual ao do Pull Schema.
+    ✕ = apagar; + entram; + (…) entram como contexto do desenho; − saem."""
+    if d.get("apagar"):
+        return f"✕ {d['area']}" + (" · − " + ", ".join(d["saem"]) if d["saem"] else "")
     p = [f"{d['area']} → {d['nome_novo']}" if d["nome_novo"] is not None else d["area"]]
     if d["cor"] is not None:
         p.append(d["cor"])
     if d["entram"]:
         p.append("+ " + ", ".join(d["entram"]))
+    if d.get("contexto"):
+        p.append("+ (" + ", ".join(d["contexto"]) + ")")
     if d["saem"]:
         p.append("− " + ", ".join(d["saem"]))
     if d["descricao"] is not None:
@@ -429,15 +439,102 @@ def resumo_area(d):
     return " · ".join(p)
 
 
+def _visivel(o):
+    return bool(o.get("dd_visible", 1))
+
+
+def plano_areas(itens, areas, acha, pos, ents):
+    """Como as áreas ficam SE TUDO da proposta entrar — espelho de ImportarDocumentacao::planoAreas().
+    A base dos avisos da proposta inteira e das tabelas que, com uma área apagada, ficam só na Main."""
+    depois = {k: dict(sa["_m"]) for k, sa in areas.items() if not sa.get("is_main")}   # dict = conjunto com a ordem do PHP
+    apagadas, citadas, donas, cores, ordem = set(), set(), {}, {}, {}
+    for a in itens:
+        if not isinstance(a, dict):
+            continue
+        nome = junta_espacos(_txt(a.get("area")))[:TETO_NOME_AREA]
+        acao = _txt(a.get("acao")).strip().lower()
+        if not nome or (acao and acao not in ACOES_AREA):
+            continue
+        k = norm(nome)
+        ex = areas.get(k)
+        if ex is not None and (ex.get("is_main") or not _visivel(ex)):
+            continue
+        if ex is None and acao and acao != "criar":
+            continue
+        citadas.add(k)
+        if acao == "apagar":
+            apagadas.add(k)
+            continue
+        depois.setdefault(k, {})
+        if ex is not None:
+            for x in a.get("tirar_tabelas") or []:
+                e = acha(_txt(x).strip())
+                if e is not None:
+                    depois[k].pop(pos[id(e)], None)
+        for campo, dona in (("tabelas", True), ("tabelas_contexto", False)):
+            for x in a.get(campo) or []:
+                tn = _txt(x).strip()
+                e = acha(tn) if tn else None
+                if e is None or not _visivel(e):
+                    continue
+                i = pos[id(e)]
+                depois[k][i] = True
+                if dona and nome not in donas.get(i, []):
+                    donas.setdefault(i, []).append(nome)
+        c = _txt(a.get("cor")).strip().lower()
+        if re.fullmatch(r"#[0-9a-f]{6}", c):
+            cores.setdefault(c, {})[k] = nome
+        ordem.setdefault(k, nome)
+    for k in apagadas:
+        depois.pop(k, None)
+    # área de visão geral (um bom pedaço do modelo) não cobre ninguém e não é avisada como sobra
+    visao = max(60, sum(1 for e in ents if _visivel(e)) // 4)
+    quantas, em_alguma = {}, set()
+    for m in depois.values():
+        em_alguma.update(m)                     # "fica só na Main" olha todas, a visão geral inclusive
+        if len(m) < visao:
+            for i in m:
+                quantas[i] = quantas.get(i, 0) + 1
+    return {"depois": depois, "apagadas": apagadas, "citadas": citadas, "donas": donas, "cores": cores,
+            "ordem": ordem, "quantas": quantas, "em_alguma": em_alguma, "visao": visao}
+
+
+def avisos_areas(ents, areas, plano, rel, nome_ent):
+    """O que a proposta inteira deixa torto — avisa, não recusa. Espelho de ImportarDocumentacao::avisosAreas()."""
+    for k, nome in plano["ordem"].items():
+        n = len(plano["depois"].get(k, ()))
+        if n > AREA_MAX:
+            rel.avisos.append(f"`SA «{nome}»` ends up with {n} tables — above the readable {AREA_MAX}; consider splitting it by module")
+        elif 0 < n < AREA_MIN:
+            rel.avisos.append(f"`SA «{nome}»` ends up with {n} table(s) — below the readable {AREA_MIN}; it may fit in a neighbouring area")
+    grupos = {}
+    for i, ns in plano["donas"].items():
+        if len(ns) > 1:
+            grupos.setdefault(" · ".join(ns), []).append(nome_ent(ents[i]))
+    for ns, ts in grupos.items():
+        rel.avisos.append(f"{len(ts)} table(s) in more than one proposed area ({ns}): {', '.join(ts)} — each table has "
+                          f"one owner area; in the others, list it under context_tables")
+    for c, ns in plano["cores"].items():
+        if len(ns) > 1:
+            rel.avisos.append(f"the color {c} repeats in: {' · '.join(ns.values())}")
+    for k, sa in areas.items():
+        if k in plano["citadas"] or sa.get("is_main") or not sa["_m"] or len(sa["_m"]) >= plano["visao"] or not _visivel(sa):
+            continue
+        if all(plano["quantas"].get(i, 0) >= 2 for i in sa["_m"]):
+            rel.avisos.append(f"`SA «{sa['name']}»`: all its {len(sa['_m'])} tables are already in other areas with this "
+                              f"proposal — if it was only a prefix area, propose deleting it (action \"delete\")")
+
+
 def mesclar_areas(d, comp, rel, args, acha):
     """Subject areas (versão 3): espelho de ImportarDocumentacao::mesclarAreas() no Pull Schema.
 
     Este script NUNCA escreve subject area no arquivo: toda área é proposta, que o DBA marca no Pull Schema
     (⇩ Import doc, com o supplement.json). Aqui ela é conferida contra o modelo e vai para o relatório.
+    Devolve as propostas (delta por área) para a seção de subject areas do relatório.
     """
     itens = comp.get("areas") or []
     if not isinstance(itens, list) or not itens:
-        return
+        return []
     ents = d.get("entities") or []
     idx = {}
     for i, e in enumerate(ents):
@@ -447,7 +544,7 @@ def mesclar_areas(d, comp, rel, args, acha):
     areas = {}
     for sa in d.get("subject_areas") or []:
         if isinstance(sa, dict) and sa.get("name"):
-            areas.setdefault(norm(sa["name"]), dict(sa, _m=set()))
+            areas.setdefault(norm(sa["name"]), dict(sa, _m={}))
     for lay in d.get("layouts") or []:
         k = norm(lay.get("subject_area"))
         if k not in areas or areas[k].get("is_main"):
@@ -460,41 +557,74 @@ def mesclar_areas(d, comp, rel, args, acha):
                 e = acha(str(m.get("entity") if m.get("entity") is not None else ""))
                 i = pos[id(e)] if e is not None else None
             if i is not None:
-                areas[k]["_m"].add(i)
+                areas[k]["_m"][i] = True
 
     def nome_ent(e):
         return f"{e['owner']}.{e['physical_name']}" if e.get("owner") else e["physical_name"]
 
+    plano = plano_areas(itens, areas, acha, pos, ents)
+    deltas = []
     for a in itens:
         if not isinstance(a, dict):
             continue
-        nome = junta_espacos(_txt(a.get("area")))[:TETO_NOME_AREA]
-        alvo = f"SA «{nome or '?'}»"
-        acao = _txt(a.get("acao")).strip().lower()
-        if acao and acao not in ACOES_AREA:
-            rel.recusas.append((alvo, f"invalid subject-area action {acao!r} (valid: {', '.join(ACOES_AREA)})"))
-            continue
-        if not nome:
-            rel.recusas.append((alvo, "subject area without a name"))
-            continue
-        conf = a.get("confianca", "media")
-        if conf not in CONFIANCAS:
-            rel.avisos.append(f"`{alvo}`: unknown confidence {conf!r}, treated as medium")
-        ex = areas.get(norm(nome))
-        if ex is not None and ex.get("is_main"):
-            rel.recusas.append((alvo, "the main subject area is never changed"))
-            continue
-        if ex is not None and not ex.get("dd_visible", 1):
-            rel.recusas.append((alvo, "subject area hidden from the dictionary — not touched by AI"))
-            continue
-        if ex is None and acao == "alterar":
-            rel.recusas.append((alvo, "subject area does not exist in the model (use create)"))
-            continue
-        criar = ex is None
-        membros = ex["_m"] if ex else set()
+        dl = uma_area(a, areas, plano, rel, args, acha, pos, ents, nome_ent)
+        if dl is not None:
+            deltas.append(dl)
+    avisos_areas(ents, areas, plano, rel, nome_ent)
+    # para o relatório: o tamanho com que cada área fica e as áreas de hoje que mais se parecem com ela
+    for dl in deltas:
+        k = norm(dl["area"])
+        dl["tamanho"] = len(plano["depois"].get(k, ())) if not dl.get("apagar") else 0
+        alvo_m = set(plano["depois"].get(k, {}))
+        par = []
+        if dl.get("criar") and alvo_m:
+            for k2, sa in areas.items():
+                if sa.get("is_main") or not sa["_m"] or k2 == k:
+                    continue
+                j = len(alvo_m & set(sa["_m"])) / len(alvo_m | set(sa["_m"]))
+                if j >= 0.25:
+                    par.append((round(j, 2), sa["name"]))
+            par.sort(reverse=True)
+        dl["parecidas"] = par[:3]
+    return deltas
 
-        entram = {}
-        for x in a.get("tabelas") or []:
+
+def uma_area(a, areas, plano, rel, args, acha, pos, ents, nome_ent):
+    nome = junta_espacos(_txt(a.get("area")))[:TETO_NOME_AREA]
+    alvo = f"SA «{nome or '?'}»"
+    acao = _txt(a.get("acao")).strip().lower()
+    if acao and acao not in ACOES_AREA:
+        rel.recusas.append((alvo, f"invalid subject-area action {acao!r} (valid: {', '.join(ACOES_AREA)})"))
+        return None
+    if not nome:
+        rel.recusas.append((alvo, "subject area without a name"))
+        return None
+    conf = a.get("confianca", "media")
+    if conf not in CONFIANCAS:
+        rel.avisos.append(f"`{alvo}`: unknown confidence {conf!r}, treated as medium")
+    ex = areas.get(norm(nome))
+    if ex is not None and ex.get("is_main"):
+        rel.recusas.append((alvo, "the main subject area is never changed"))
+        return None
+    if ex is not None and not _visivel(ex):
+        rel.recusas.append((alvo, "subject area hidden from the dictionary — not touched by AI"))
+        return None
+    if ex is None and acao and acao != "criar":
+        rel.recusas.append((alvo, "subject area does not exist in the model (use create)"))
+        return None
+    criar = ex is None
+    membros = ex["_m"] if ex else {}
+
+    if acao == "apagar":
+        todas = [nome_ent(ents[i]) for i in membros]
+        orfas = [nome_ent(ents[i]) for i in membros if i not in plano["em_alguma"]]
+        delta = {"area": ex["name"], "apagar": True, "criar": False, "nome_novo": None, "cor": None, "descricao": None,
+                 "entram": [], "saem": todas, "contexto": [], "orfas": orfas}
+        return propoe_area(delta, alvo, conf, rel, args)
+
+    entram, contexto, ctx_todas = {}, {}, set()
+    for campo, eh_ctx in (("tabelas", False), ("tabelas_contexto", True)):
+        for x in a.get(campo) or []:
             tn = _txt(x).strip()
             if not tn:
                 continue
@@ -502,69 +632,123 @@ def mesclar_areas(d, comp, rel, args, acha):
             if e is None:
                 rel.recusas.append((f"{alvo} · {tn}", "table does not exist in the model"))
                 continue
-            if not e.get("dd_visible", 1):
+            if not _visivel(e):
                 rel.recusas.append((f"{alvo} · {tn}", "table hidden from the dictionary — not documented by AI"))
                 continue
             i = pos[id(e)]
-            if i not in membros:
-                entram.setdefault(i, nome_ent(e))
-        saem = {}
-        if not criar:
-            for x in a.get("tirar_tabelas") or []:
-                e = acha(_txt(x).strip())
-                if e is not None:
-                    i = pos[id(e)]
-                    if i in membros and i not in entram:
-                        saem.setdefault(i, nome_ent(e))
+            if eh_ctx:
+                ctx_todas.add(i)
+            if i in membros or i in entram or i in contexto:
+                continue
+            (contexto if eh_ctx else entram)[i] = nome_ent(e)
+    saem = {}
+    if not criar:
+        for x in a.get("tirar_tabelas") or []:
+            e = acha(_txt(x).strip())
+            if e is not None:
+                i = pos[id(e)]
+                if i in membros and i not in entram and i not in ctx_todas:
+                    saem.setdefault(i, nome_ent(e))
 
-        nome_novo = None
-        rn = junta_espacos(_txt(a.get("renomear_para")))[:TETO_NOME_AREA]
-        if not criar and rn and rn != ex["name"]:
-            if norm(rn) in areas and norm(rn) != norm(ex["name"]):
-                rel.recusas.append((alvo, f"another subject area already has the name {rn!r}"))
+    nome_novo = None
+    rn = junta_espacos(_txt(a.get("renomear_para")))[:TETO_NOME_AREA]
+    if not criar and rn and rn != ex["name"]:
+        if norm(rn) in areas and norm(rn) != norm(ex["name"]):
+            rel.recusas.append((alvo, f"another subject area already has the name {rn!r}"))
+        else:
+            nome_novo = rn
+
+    cor = None
+    c = _txt(a.get("cor")).strip()
+    if c:
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", c):
+            rel.recusas.append((alvo, f"invalid color {c!r} (use #RRGGBB)"))
+        elif criar or c.lower() != _txt(ex.get("color")).lower():
+            cor = c
+
+    desc_atual = None if criar else ex.get("description")
+    desc = None
+    dd = a.get("descricao") if isinstance(a.get("descricao"), dict) else {}
+    txt = _txt(dd.get("texto")).strip()
+    ac = dd.get("acao", "preencher")
+    if txt and ac != "manter":
+        if ac not in ACOES:
+            rel.recusas.append((alvo, f"unknown action {ac!r} (valid: {', '.join(sorted(ACOES))})"))
+        elif vazio(desc_atual):
+            desc = txt
+        elif ac == "complementar":
+            if norm(txt) not in norm(desc_atual):
+                desc = desc_atual.rstrip() + "\n\n" + txt
+        elif norm(txt) != norm(desc_atual):
+            # numa área o current_text é opcional (a troca é sempre proposta, com o "hoje" ao lado na tela);
+            # veio? então tem de conferir
+            if ac == "corrigir" and "texto_atual" in dd and norm(dd.get("texto_atual")) != norm(desc_atual):
+                rel.recusas.append((alvo, "correction NOT applied: the description changed since it was read "
+                                          "(current_text does not match)"))
             else:
-                nome_novo = rn
-
-        cor = None
-        c = _txt(a.get("cor")).strip()
-        if c:
-            if not re.fullmatch(r"#[0-9a-fA-F]{6}", c):
-                rel.recusas.append((alvo, f"invalid color {c!r} (use #RRGGBB)"))
-            elif criar or c.lower() != _txt(ex.get("color")).lower():
-                cor = c
-
-        desc_atual = None if criar else ex.get("description")
-        desc = hoje = None
-        dd = a.get("descricao") if isinstance(a.get("descricao"), dict) else {}
-        txt = _txt(dd.get("texto")).strip()
-        ac = dd.get("acao", "preencher")
-        if txt and ac != "manter":
-            if ac not in ACOES:
-                rel.recusas.append((alvo, f"unknown action {ac!r} (valid: {', '.join(sorted(ACOES))})"))
-            elif vazio(desc_atual):
                 desc = txt
-            elif ac == "complementar":
-                if norm(txt) not in norm(desc_atual):
-                    desc = desc_atual.rstrip() + "\n\n" + txt
-            elif norm(txt) != norm(desc_atual):
-                if ac == "corrigir" and norm(dd.get("texto_atual")) != norm(desc_atual):
-                    rel.recusas.append((alvo, "correction NOT applied: the description changed since it was read "
-                                              "(current_text does not match)"))
-                else:
-                    desc, hoje = txt, desc_atual
-            if desc is not None:
-                desc = desc[:TETO_DESCRICAO]
+        if desc is not None:
+            desc = desc[:TETO_DESCRICAO]
 
-        if not criar and not entram and not saem and nome_novo is None and cor is None and desc is None:
-            continue                                   # já está assim
-        delta = {"area": nome if criar else ex["name"], "nome_novo": nome_novo, "cor": cor, "descricao": desc,
-                 "entram": list(entram.values()), "saem": list(saem.values())}
-        resumo = resumo_area(delta)
-        if conf == "baixa" and not args.incluir_baixa:
-            rel.perguntas.append((alvo, resumo))
+    if not criar and not entram and not contexto and not saem and nome_novo is None and cor is None and desc is None:
+        return None                                    # já está assim
+    delta = {"area": nome if criar else ex["name"], "apagar": False, "criar": criar, "nome_novo": nome_novo,
+             "cor": cor, "descricao": desc, "entram": list(entram.values()), "saem": list(saem.values()),
+             "contexto": list(contexto.values()), "orfas": []}
+    return propoe_area(delta, alvo, conf, rel, args)
+
+
+def propoe_area(delta, alvo, conf, rel, args):
+    resumo = resumo_area(delta)
+    if conf == "baixa" and not args.incluir_baixa:
+        rel.perguntas.append((alvo, resumo))
+        return None
+    rel.propostas.append((alvo, "subject area proposal — tick it in Pull Schema (⇩ Import doc); "
+                                "this script never writes subject areas", resumo))
+    return delta
+
+
+def secao_areas(deltas):
+    """A seção das subject areas no relatório: o resumo por ação, uma linha por área e, depois, cada área inteira
+    (sem cortar lista nenhuma — é a lista que o DBA confere antes de marcar)."""
+    n = {"create": 0, "update": 0, "delete": 0}
+    for dl in deltas:
+        n["delete" if dl.get("apagar") else "create" if dl.get("criar") else "update"] += 1
+    L = ["## Subject areas — proposals (tick them in Pull Schema, ⇩ Import doc)\n",
+         f"**{n['create']}** to create · **{n['update']}** to update · **{n['delete']}** to delete\n",
+         "| area | action | tables after | in | context | out | most similar area today |",
+         "|---|---|---|---|---|---|---|"]
+    for dl in deltas:
+        acao = "delete" if dl.get("apagar") else "create" if dl.get("criar") else "update"
+        nome = dl["area"] + (f" → {dl['nome_novo']}" if dl.get("nome_novo") else "")
+        par = ", ".join(f"{nm} ({j:.0%})" for j, nm in dl.get("parecidas") or [])
+        depois = "—" if dl.get("apagar") else str(dl.get("tamanho", ""))
+        L.append(f"| {nome.replace('|', '/')} | {acao} | {depois} | {len(dl['entram'])} | {len(dl.get('contexto') or [])} "
+                 f"| {len(dl['saem'])} | {par.replace('|', '/')} |")
+    L.append("")
+    for dl in deltas:
+        nome = dl["area"] + (f" → {dl['nome_novo']}" if dl.get("nome_novo") else "")
+        L.append(f"### {nome}\n")
+        if dl.get("apagar"):
+            L.append(f"- **delete** — the tables stay in the model and in Main")
+            if dl["saem"]:
+                L.append(f"- tables in it ({len(dl['saem'])}): {', '.join(dl['saem'])}")
+            if dl.get("orfas"):
+                L.append(f"- left only in Main ({len(dl['orfas'])}): {', '.join(dl['orfas'])}")
+            L.append("")
             continue
-        rel.propostas.append((alvo, "subject area proposal — tick it in Pull Schema (⇩ Import doc); "
-                                    "this script never writes subject areas", resumo))
+        L.append(f"- **{'create' if dl.get('criar') else 'update'}** — {dl.get('tamanho', '?')} table(s) after"
+                 + (f" · color {dl['cor']}" if dl.get("cor") else ""))
+        for rot, chave in (("in", "entram"), ("context (owned by another area)", "contexto"), ("out", "saem")):
+            if dl.get(chave):
+                L.append(f"- {rot} ({len(dl[chave])}): {', '.join(dl[chave])}")
+        if dl.get("descricao"):
+            L.append(f"- description: {dl['descricao']}")
+        if dl.get("parecidas"):
+            L.append("- similar areas today (Jaccard): " + ", ".join(f"{nm} ({j:.0%})" for j, nm in dl["parecidas"])
+                     + " — if one of them is the same module, update it instead of creating")
+        L.append("")
+    return L
 
 
 def mesmo_modelo(do_complemento, do_arquivo):
@@ -713,7 +897,7 @@ def main():
         if e is None:
             e = por_chave.get((None, ch(n)))
         return e
-    mesclar_areas(d, comp, rel, args, acha)
+    rel.areas = mesclar_areas(d, comp, rel, args, acha)
 
     if args.nome:
         d["model"]["name"] = args.nome[:120]

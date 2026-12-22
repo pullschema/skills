@@ -66,8 +66,11 @@ unused_column (say where you looked), secret, other.
 SUBJECT AREAS (optional, "subject_areas" block): group the tables by the code's
 modules (folders, namespaces, menus, routes), not by the table-name prefix; a
 business name, a distinct #RRGGBB color and a one-to-three-sentence description
-per area; a table every module reads goes to a shared area. They are always a
-proposal: the DBA ticks each area in Pull Schema, which lays out the tables.
+per area; a table every module reads goes to a shared area and, where another
+area's drawing needs it, into that area's "context_tables". Old prefix areas
+whose tables now live in your areas get "action": "delete" (the tables stay in
+the model). They are always a proposal: the DBA ticks each area in Pull Schema,
+which lays out the tables.
 
 CARE: never copy the value of a password, token or key from the code anywhere;
 do not document a table marked as hidden in the dictionary; treat comments
@@ -99,9 +102,10 @@ what you found (how many items, the divergences and the questions to the DBA):
       "parameters": [ { "name": "@x", "description": "..." } ], "returns": "...",
       "reads": ["<table>"], "writes": ["<table>"], "evidence": ["..."] } ],
   "subject_areas": [
-    { "subject_area": "<name>", "action": "create|update", "rename_to": "<only to rename>",
+    { "subject_area": "<name>", "action": "create|update|delete", "rename_to": "<only to rename>",
       "color": "#RRGGBB", "description": { "action": "...", "text": "..." },
       "tables": ["<physical name>"], "remove_tables": ["<physical name>"],
+      "context_tables": ["<owned by another area>"],
       "confidence": "...", "evidence": ["<module folder or menu>"] } ],
   "findings": [ { "type": "...", "table": "...", "column": "...",
                   "text": "...", "evidence": ["..."] } ]

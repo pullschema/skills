@@ -151,12 +151,22 @@ A subject area is the drawing of one part of the system: the tables a team looks
 python3 scripts/extract.py MODEL.pullschema.json --subject-areas
 ```
 
-shows the areas that exist (except Main, which holds everything, and the hidden ones), with color, description and tables, plus the tables in no area. Then, in the supplement's `subject_areas` block:
+shows the areas that exist (except Main, which holds everything, and the hidden ones), with color, description and tables, plus the tables in no area. It also marks **overview** areas (a big share of the model, drawn on purpose — leave them alone) and **prefix** areas, lists the tables already in 3 or more areas, counts tables by prefix and shows areas that overlap a lot.
 
-- **Group by module**, not by prefix: a table goes to the area of the module that writes it; a table every module reads (person, company, parameter) goes to a shared area ("Registry", "Configuration") instead of being repeated everywhere.
+To find which module writes each table:
+
+```bash
+python3 scripts/writers.py path/to/code --model MODEL.pullschema.json --output writers.csv
+```
+
+It reads SQL writes, ORM mappings and the model's own procedures and triggers, groups them by project folder, and gives the owner module of each table (see `references/where-to-look.md` for `--pattern`, when the system has its own data-access helper). Then, in the supplement's `subject_areas` block:
+
+- **Group by module**, not by prefix: a table goes to the area of the module that writes it; a table every module reads (person, company, parameter) goes to a shared area ("Registry", "Configuration"). Where another area's drawing needs it, list it in that area's `context_tables` — it shows in the drawing, but its owner stays one. Views can go into areas too.
+- The menu names the areas well; in older systems it often lives in the database (menu tables), not in the code. It is optional: the folders and the writers are enough.
 - **Name** in business language, in the model's base language ("Billing", "Claims"), never a folder or class name. **Color** `#RRGGBB`, distinct between areas. **Description**: one to three sentences on what that part of the system does and who uses it.
-- An area that exists and fits gets `update` (tables going in, `remove_tables`, a better name with `rename_to`, a description with the same actions as tables). One that does not exist gets `create`. Areas the DBA drew by hand and that make sense are left alone: say nothing about them.
+- An area that exists and fits gets `update` (tables going in, `remove_tables`, a better name with `rename_to`, a description with the same actions as tables — `correct` here does not need `current_text`). One that does not exist gets `create`. An old prefix area whose tables now live in your areas gets `delete` (its tables stay in the model and in Main). Areas the DBA drew by hand and that make sense, and overview areas, are left alone: say nothing about them.
 - Between 5 and 30 tables per area is readable; split a module that is larger. Evidence is the folder or menu that defines the module.
+- `apply.py` and the preview warn (they do not refuse) about areas outside 5–30, a table in the `tables` of two areas, a repeated color and an existing area left fully covered by others; its report has a subject areas section with every proposed area, its size and the most similar area today. Read it before delivering.
 
 **Areas are always a proposal.** Neither `apply.py` nor the connector writes them: the DBA ticks area by area in Pull Schema (⇩ Import doc), which saves a version first, adds the tables and lays them out itself (by layers of foreign keys, no AI cost). Tables coming out of an area stay in the model and in Main. Main and hidden areas are never touched.
 
@@ -182,6 +192,7 @@ For large models, work in rounds: each round applies over the previous round's `
 ## Files in this skill
 
 - `scripts/extract.py` — coverage, compact sheet (tables, views and routines) and the subject areas.
+- `scripts/writers.py` — which module writes each table (for subject areas by module).
 - `scripts/apply.py` — deterministic merge + report.
 - `references/complement-format.md` — the supplement format, with an example. Read it before writing.
 - `references/where-to-look.md` — search recipes per language/framework.
