@@ -67,6 +67,11 @@ ROTULOS = {
 }
 
 
+def chave_rotina_trad(tipo, owner, nome):
+    """tipo·owner·nome sem caixa — como a tradução da rotina se refere a ela (a mesma do restore)."""
+    return f"{str(tipo or '').strip().lower()}|{str(owner or '').strip().lower()}|{str(nome or '').lower()}"
+
+
 def rotulo(campo, lang="pt"):
     return ROTULOS.get(lang, ROTULOS["pt"])[campo]
 
@@ -823,6 +828,8 @@ def main():
             trad.add(("entity", ref.get("table")))
         elif t.get("object") == "attribute":
             trad.add(("attribute", ref.get("table"), ref.get("column")))
+        elif t.get("object") == "routine":
+            trad.add(("routine", chave_rotina_trad(ref.get("type"), ref.get("owner"), ref.get("name"))))
 
     sem_caixa = str(d["model"].get("target_dbms") or "").lower() in SEM_CAIXA
     ch = lambda s: chave_nome(s, sem_caixa)
@@ -911,7 +918,11 @@ def main():
         if tipo == "trigger" and r.get("trigger_entity_id") and str(r["trigger_entity_id"]) in ent_oculta:
             rel.recusas.append((alvo, "trigger on a hidden table — not documented by AI"))
             continue
+        antes_rot = r.get("description")
         aplicar_rotina(r, rt, alvo, rel, args)
+        if r.get("description") != antes_rot and \
+                ("routine", chave_rotina_trad(r.get("kind"), r.get("owner"), r.get("name"))) in trad:
+            rel.traducoes.add(alvo)
 
     # subject areas (versão 3): a tabela citada como "owner.tabela" ou só o nome
     def acha(n):
