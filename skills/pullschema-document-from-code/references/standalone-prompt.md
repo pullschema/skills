@@ -31,7 +31,8 @@ MAIN RULE — what is already written belongs to the DBA and is never erased.
   by AI: its correction goes in without the DBA's action (if "current_text" matches);
   the DBA's text, or text without that field, only when they tick it.
 - If the code says nothing about a column, leave it out.
-- Every statement needs "file:line" evidence. Without evidence, do not
+- Every statement needs "file:line" evidence (path relative to the repository
+  root; Pull Schema stores it with the description). Without evidence, do not
   write it; if it is a guess, mark confidence "low" (it becomes a question to the DBA).
 
 WHAT TO LOOK FOR, PER TABLE: migrations and creation scripts (the why of the

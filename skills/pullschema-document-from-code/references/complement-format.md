@@ -17,7 +17,7 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
   "format": "pullschema/doc-supplement",
   "version": 3,
   "model": "the model's name, as in the file (cross-check)",
-  "source": "the repository read and, if any, the commit — e.g. sales-service @ 4f2a91c",
+  "source": "the repository read and, if any, the commit — e.g. sales-service @ 4f2a91c (stored with each description it changes)",
   "tables": [
     {
       "table": "orders",
