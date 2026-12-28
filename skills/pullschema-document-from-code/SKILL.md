@@ -133,7 +133,7 @@ Write in the model's base language (the sheet shows it), in the register of a da
 
 **Column** — the business meaning and the rule the code enforces: when it is filled, **what NULL means**, unit, time zone, format, where the value comes from. Do not repeat the type or the name.
 
-**Accepted values** — list in `values` every value the code writes or tests, with its meaning. This also applies to `varchar` and `int` columns that work as enums, which are exactly the ones the database does not document. The list becomes a "Valores aceitos: …" line at the end of the description.
+**Accepted values** — list in `values` every value the code writes or tests, with its meaning. This also applies to `varchar` and `int` columns that work as enums, which are exactly the ones the database does not document. The list becomes an "Accepted values: …" line at the end of the description, labelled in the model's base language ("Valores aceitos:" in Portuguese).
 
 **JSON in a column** — describe the keys the code reads and writes.
 
@@ -193,7 +193,7 @@ It reads SQL writes, ORM mappings and the model's own procedures and triggers, g
 - **Never copy a secret from the code.** Password, access key, configuration token: describe what it is ("access key of the payment provider, read from the environment"), never the value — not in the description, not in the report.
 - **A hidden table** (`dd_visible = 0`) is not documented, nor are its triggers; the script refuses them.
 - The file's `reference_data` block may contain rows of real data. You do not need it to document.
-- If the model has translations (`translations`), the translations of descriptions that changed become outdated; the report lists which.
+- If the model has translations (`translations`), the translations of descriptions that changed become outdated; the report lists which (through the connector, `translations_left_behind` in the preview and the write). Write in the model's base language only: translating is done in Pull Schema (Languages), never in the supplement — tell the person which ones to review there.
 
 ## Importing back into Pull Schema
 

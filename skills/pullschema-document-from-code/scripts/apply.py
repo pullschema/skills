@@ -57,6 +57,23 @@ LINHAS_ROTINA = (("parametros", "Parâmetros:", "parameters"), ("retorno", "Reto
                  ("le", "Lê:", "reads"), ("grava", "Grava:", "writes"))
 # dialetos em que o nome não diferencia maiúsculas (a collation padrão do SQL Server)
 SEM_CAIXA = {"sqlserver"}
+# os rótulos das linhas no IDIOMA-BASE do modelo (model.base_lang): num modelo em inglês, "Valores aceitos:" no meio
+# do texto inglês era português no dicionário. Para saber se a linha já existe, vale o rótulo de QUALQUER idioma —
+# a rodada antiga em português não ganha uma segunda lista quando a base muda.
+ROTULOS = {
+    "pt": {"valores": "Valores aceitos:", "parametros": "Parâmetros:", "retorno": "Retorna:", "le": "Lê:", "grava": "Grava:"},
+    "en": {"valores": "Accepted values:", "parametros": "Parameters:", "retorno": "Returns:", "le": "Reads:", "grava": "Writes:"},
+    "es": {"valores": "Valores aceptados:", "parametros": "Parámetros:", "retorno": "Devuelve:", "le": "Lee:", "grava": "Escribe:"},
+}
+
+
+def rotulo(campo, lang="pt"):
+    return ROTULOS.get(lang, ROTULOS["pt"])[campo]
+
+
+def tem_rotulo(texto, campo):
+    t = norm(texto)
+    return any(r[campo].casefold() in t for r in ROTULOS.values())
 ACOES_AREA = ("criar", "alterar", "apagar")   # "" = a que couber: alterar se o nome existe, senão criar
 TETO_NOME_AREA = 120
 AREA_MIN, AREA_MAX = 5, 30         # de 5 a 30 tabelas uma área se lê; fora disso, aviso
@@ -276,7 +293,7 @@ def mesclar_descricao(atual, prop, alvo, conf, rel, args, origem=None):
     return novo
 
 
-def linha_de_valores(valores):
+def linha_de_valores(valores, lang="pt"):
     """Um parágrafo só: `Valores aceitos: a = …; b = ….`
 
     Uma linha por valor seria mais bonita, mas o dicionário em HTML do Pull
@@ -290,12 +307,12 @@ def linha_de_valores(valores):
         if not val:
             continue
         partes.append(f"{val} = {sig}" if sig else val)
-    return f"{ROTULO_VALORES} " + "; ".join(partes) + "." if partes else ""
+    return f"{rotulo('valores', lang)} " + "; ".join(partes) + "." if partes else ""
 
 
-def linha_da_rotina(campo, v):
+def linha_da_rotina(campo, v, lang="pt"):
     """A linha rotulada de um campo da rotina, ou "" se não há o que dizer."""
-    rotulo = dict((c, r) for c, r, _ in LINHAS_ROTINA)[campo]
+    rot = rotulo(campo, lang)
     if campo == "parametros":
         partes = []
         for p in v if isinstance(v, list) else []:
@@ -305,12 +322,12 @@ def linha_da_rotina(campo, v):
             sig = " ".join(str(p.get("descricao", "")).split()).replace(";", ",").rstrip(".")
             if nome:
                 partes.append(f"{nome} = {sig}" if sig else nome)
-        return f"{rotulo} " + "; ".join(partes) + "." if partes else ""
+        return f"{rot} " + "; ".join(partes) + "." if partes else ""
     if campo == "retorno":
         t = " ".join(str(v or "").split()).rstrip(".")
-        return f"{rotulo} {t}." if t else ""
+        return f"{rot} {t}." if t else ""
     nomes = [str(x).strip() for x in (v if isinstance(v, list) else []) if str(x).strip()]
-    return f"{rotulo} " + ", ".join(nomes) + "." if nomes else ""
+    return f"{rot} " + ", ".join(nomes) + "." if nomes else ""
 
 
 def origem_depois(antes, novo, origem):
@@ -325,14 +342,14 @@ def origem_depois(antes, novo, origem):
     return "agente"                                   # correção: o texto inteiro é outro
 
 
-def acrescentar_linha(novo, linha, rotulo, campo_rel, alvo, conf, rel, args):
+def acrescentar_linha(novo, linha, campo, campo_rel, alvo, conf, rel, args):
     """Põe a linha rotulada no fim da descrição — uma vez só, como os valores aceitos."""
     if conf == "baixa" and not args.incluir_baixa:
         rel.perguntas.append((alvo, linha))
         return novo
-    if rotulo.casefold() in norm(novo):
+    if tem_rotulo(novo, campo):
         if norm(linha) not in norm(novo):
-            rel.propostas.append((alvo, f"the description already has a «{rotulo}» line; the one from the code is different", linha))
+            rel.propostas.append((alvo, f"the description already has a «{rotulo(campo, getattr(args, 'lang', 'pt'))}» line; the one from the code is different", linha))
         return novo
     rel.aplicados.append((alvo, campo_rel, linha))
     return (novo.rstrip() + "\n\n" + linha) if not vazio(novo) else linha
@@ -345,10 +362,10 @@ def aplicar_rotina(r, rt, alvo, rel, args):
         conf = "media"
     antes = r.get("description")
     novo = mesclar_descricao(antes, rt.get("descricao"), alvo, conf, rel, args, r.get("description_origin"))
-    for campo, rotulo, campo_rel in LINHAS_ROTINA:
-        linha = linha_da_rotina(campo, rt.get(campo))
+    for campo, _rotulo, campo_rel in LINHAS_ROTINA:
+        linha = linha_da_rotina(campo, rt.get(campo), getattr(args, "lang", "pt"))
         if linha:
-            novo = acrescentar_linha(novo, linha, rotulo, campo_rel, alvo, conf, rel, args)
+            novo = acrescentar_linha(novo, linha, campo, campo_rel, alvo, conf, rel, args)
     if novo != antes:
         if len(novo) > TETO_DESCRICAO:
             rel.avisos.append(f"`{alvo}`: description with {len(novo)} characters — long for a dictionary")
@@ -365,11 +382,11 @@ def aplicar_coluna(e, a, c, rel, args, trad):
     antes = a.get("description")
     novo = mesclar_descricao(antes, c.get("descricao"), alvo, conf, rel, args, a.get("description_origin"))
     if c.get("valores"):
-        linha = linha_de_valores(c["valores"])
+        linha = linha_de_valores(c["valores"], getattr(args, "lang", "pt"))
         if linha:
             if conf == "baixa" and not args.incluir_baixa:
                 rel.perguntas.append((alvo, linha))
-            elif ROTULO_VALORES.casefold() in norm(novo):
+            elif tem_rotulo(novo, "valores"):
                 if norm(linha) not in norm(novo):
                     rel.propostas.append((alvo, "the description already has a list of values; the one from the code is different", linha))
             else:
@@ -775,6 +792,9 @@ def main():
 
     with open(args.modelo, encoding="utf-8") as f:
         d = json.load(f)
+    args.lang = (d.get("model") or {}).get("base_lang") or "pt"
+    if args.lang not in ROTULOS:
+        args.lang = "pt"
     if d.get("format") not in ("pullschema/model", "er-setorial/model"):
         sys.exit("The first file is not a Pull Schema export.")
     with open(args.complemento, encoding="utf-8") as f:

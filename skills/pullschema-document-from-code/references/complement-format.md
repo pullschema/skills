@@ -162,8 +162,11 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
 | `context_tables` | subject area | no | tables owned by ANOTHER area that this drawing needs for context (the company, the user, the currency). They go into the area like the others, are never taken out by `remove_tables`, and do not count as "the same table in two areas" |
 | `findings[].type` | root | yes | `implicit_fk` · `divergence` · `check_candidate` · `unused_column` · `secret` · `other` |
 
-The labelled lines ("Valores aceitos:", "Parâmetros:", "Retorna:", "Lê:", "Grava:") are written
-with these exact labels today, whatever the model's language.
+The labelled lines are written in the model's base language: "Valores aceitos:", "Parâmetros:",
+"Retorna:", "Lê:", "Grava:" in Portuguese; "Accepted values:", "Parameters:", "Returns:", "Reads:",
+"Writes:" in English; "Valores aceptados:", "Parámetros:", "Devuelve:", "Lee:", "Escribe:" in Spanish.
+A line with the label of any of the three already counts as there, so changing the base language
+does not add a second list.
 
 Names: a name matches ignoring spaces at the ends (some databases have a column named
 `nCdNcmPai ` — with a trailing space, from the DDL) and, on SQL Server, ignoring case.
