@@ -160,6 +160,7 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
 | `color` | subject area | no | `#RRGGBB`, distinct between areas |
 | `tables` / `remove_tables` | subject area | no | physical names (`owner.table` when names repeat); tables removed stay in the model and in Main. Views are names too and can be listed |
 | `context_tables` | subject area | no | tables owned by ANOTHER area that this drawing needs for context (the company, the user, the currency). They go into the area like the others, are never taken out by `remove_tables`, and do not count as "the same table in two areas" |
+| `translations` | table, column, routine | no | `{"es": {"description": "…", "logical_name": "…"}}` — only languages the model publishes, never the base one; `logical_name` only for tables and columns. Machine translation: goes in where there is none or the existing one is machine-made, never over a person's |
 | `findings[].type` | root | yes | `implicit_fk` · `divergence` · `check_candidate` · `unused_column` · `secret` · `other` |
 
 The labelled lines are written in the model's base language: "Valores aceitos:", "Parâmetros:",

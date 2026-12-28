@@ -72,6 +72,62 @@ def chave_rotina_trad(tipo, owner, nome):
     return f"{str(tipo or '').strip().lower()}|{str(owner or '').strip().lower()}|{str(nome or '').lower()}"
 
 
+def chave_trad(objeto, ref, campo, lang):
+    """objeto·referência·campo·idioma, sem caixa — None se o objeto não for traduzível pelo agente."""
+    if objeto == "entity":
+        r = str(ref.get("table") or "")
+    elif objeto == "attribute":
+        r = f"{ref.get('table') or ''}|{ref.get('column') or ''}"
+    elif objeto == "routine":
+        r = chave_rotina_trad(ref.get("type"), ref.get("owner"), ref.get("name"))
+    else:
+        return None
+    return f"{objeto}|{r.lower()}|{campo}|{str(lang or '').lower()}"
+
+
+def idiomas_de_traducao(m):
+    """Os idiomas que o modelo publica, menos o base. `langs` vem como JSON (banco) ou lista (arquivo)."""
+    lst = m.get("langs") or []
+    if isinstance(lst, str):
+        try:
+            lst = json.loads(lst)
+        except ValueError:
+            lst = []
+    base = m.get("base_lang") or "pt"
+    return [c for c in ROTULOS if isinstance(lst, list) and c in lst and c != base]
+
+
+def traduzir(rel, args, alvo, objeto, ref, bloco, campos):
+    """As traduções de um objeto — `traducoes: {es: {descricao, nome_logico}}`, com as regras do ✦ Traduzir:
+    só num idioma que o modelo publica e que não é o base; onde não há tradução ou a que há é de máquina; entra
+    como "ia". A tradução de uma pessoa nunca é trocada."""
+    if not isinstance(bloco, dict) or not bloco:
+        return
+    for lang, vals in bloco.items():
+        lang = str(lang).strip().lower()
+        if lang not in getattr(args, "langs_trad", []):
+            rel.recusas.append((alvo, f"translation into {lang!r}: the model does not publish that language (or it is the base language)"))
+            continue
+        if not isinstance(vals, dict):
+            continue
+        for c in campos:
+            txt = str(vals.get(c) or "").strip()
+            if not txt:
+                continue
+            campo = "description" if c == "descricao" else "logical_name"
+            txt = txt[:190] if campo == "logical_name" else txt[:TETO_DESCRICAO]
+            k = chave_trad(objeto, ref, campo, lang)
+            ex = rel.tr_idx.get(k)
+            if ex is not None and norm(ex.get("value")) == norm(txt):
+                continue
+            if ex is not None and ex.get("source") != "ia":
+                rel.recusas.append((alvo, f"translation into {lang!r} reviewed by a person — not replaced; review it in Languages"))
+                continue
+            rel.aplicados.append((alvo, "translation", f"[{lang}] " + ("logical name: " if campo == "logical_name" else "") + txt))
+            rel.tr_idx[k] = {"value": txt, "source": "ia"}
+            rel.traducoes_novas.append({"object": objeto, "ref": ref, "field": campo, "lang": lang, "value": txt})
+
+
 def rotulo(campo, lang="pt"):
     return ROTULOS.get(lang, ROTULOS["pt"])[campo]
 
@@ -179,6 +235,8 @@ class Relatorio:
         self.recusas = []        # (alvo, motivo)
         self.avisos = []
         self.traducoes = set()
+        self.traducoes_novas = []  # as traduções que o agente mandou e entram (source "ia")
+        self.tr_idx = {}
         self.areas = []          # as subject areas propostas (deltas), para a seção delas
 
     def md(self, d, comp, args, saida):
@@ -819,6 +877,12 @@ def main():
         rel.avisos.append(f"the supplement says it belongs to model {comp['modelo']!r}, and the file is "
                           f"{d['model'].get('name')!r} — check that it is the right pair")
 
+    args.langs_trad = idiomas_de_traducao(d.get("model") or {})
+    rel.tr_idx = {}
+    for t in d.get("translations") or []:
+        k = chave_trad(t.get("object"), t.get("ref") or {}, t.get("field"), t.get("lang"))
+        if k is not None and "value" in t:
+            rel.tr_idx[k] = {"value": t.get("value"), "source": t.get("source") or "humana"}
     trad = set()
     for t in d.get("translations") or []:
         if t.get("field") != "description":
@@ -883,6 +947,9 @@ def main():
                 rel.recusas.append((f"{nome}.{c.get('coluna')}", "column does not exist in the table"))
                 continue
             aplicar_coluna(e, a, c, rel, args, trad)
+            traduzir(rel, args, f"{e['physical_name']}.{a['physical_name']}", "attribute",
+                     {"table": e["physical_name"], "column": a["physical_name"]}, c.get("traducoes"), ("descricao", "nome_logico"))
+        traduzir(rel, args, nome, "entity", {"table": e["physical_name"]}, t.get("traducoes"), ("descricao", "nome_logico"))
 
     # rotinas (versão 2): por tipo + owner + nome; sem owner, a primeira daquele tipo e nome
     rot_com, rot_sem = {}, {}
@@ -920,6 +987,10 @@ def main():
             continue
         antes_rot = r.get("description")
         aplicar_rotina(r, rt, alvo, rel, args)
+        ref_r = {"type": r.get("kind"), "name": r.get("name")}
+        if r.get("owner"):
+            ref_r["owner"] = r["owner"]
+        traduzir(rel, args, alvo, "routine", ref_r, rt.get("traducoes"), ("descricao",))
         if r.get("description") != antes_rot and \
                 ("routine", chave_rotina_trad(r.get("kind"), r.get("owner"), r.get("name"))) in trad:
             rel.traducoes.add(alvo)
@@ -938,6 +1009,17 @@ def main():
     if args.nome:
         d["model"]["name"] = args.nome[:120]
 
+    # as traduções que entram ficam no arquivo, marcadas como de máquina (a segunda rodada as vê e não repete nada)
+    for t in rel.traducoes_novas:
+        nova = {"object": t["object"], "ref": t["ref"], "field": t["field"], "lang": t["lang"], "value": t["value"], "source": "ia"}
+        lista = d.setdefault("translations", [])
+        k = chave_trad(t["object"], t["ref"], t["field"], t["lang"])
+        for x, velha in enumerate(lista):
+            if chave_trad(velha.get("object"), velha.get("ref") or {}, velha.get("field"), velha.get("lang")) == k:
+                lista[x] = nova
+                break
+        else:
+            lista.append(nova)
     with open(saida, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=2)
     with open(relpath, "w", encoding="utf-8") as f:

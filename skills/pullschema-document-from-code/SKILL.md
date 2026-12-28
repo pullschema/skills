@@ -193,7 +193,7 @@ It reads SQL writes, ORM mappings and the model's own procedures and triggers, g
 - **Never copy a secret from the code.** Password, access key, configuration token: describe what it is ("access key of the payment provider, read from the environment"), never the value — not in the description, not in the report.
 - **A hidden table** (`dd_visible = 0`) is not documented, nor are its triggers; the script refuses them.
 - The file's `reference_data` block may contain rows of real data. You do not need it to document.
-- If the model has translations (`translations`), the translations of descriptions that changed become outdated; the report lists which (through the connector, `translations_left_behind` in the preview and the write). Write in the model's base language only: translating is done in Pull Schema (Languages), never in the supplement — tell the person which ones to review there.
+- If the model has translations (`translations`), the translations of descriptions that changed become outdated; the report lists which (through the connector, `translations_left_behind` in the preview and the write). Descriptions go in the model's base language. Translate only when the person asks for it, and only into the languages the model publishes (`translation_languages` on the model, through the connector; `model.langs` in the file): each table, column or routine may carry `translations` (see `references/complement-format.md`). They go in as machine translations, only where there is none or the existing one is machine-made; a person's translation is never replaced, and the preview says so.
 
 ## Importing back into Pull Schema
 
