@@ -140,7 +140,7 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
 | `owner` | table | no | only when there are tables with the same name under different owners |
 | `column` | column | yes | **physical** name |
 | `description.action` | all | — | `fill` · `append` · `correct` · `keep` |
-| `description.text` | all | — | the new text (fill/correct) or the paragraph to add (append) |
+| `description.text` | all | — | the new text (fill/correct) or the paragraph to add (append; the text keeps the origin it had — a person's or unknown stays so, AI text becomes `agent`) |
 | `description.current_text` | all | with `correct` | the description as it is on the sheet; if it changed before applying, the correction does not go in |
 | `values` | column | no | list of `{value, meaning}`; becomes "Valores aceitos: …" |
 | `logical_name` | table, column | no | goes in only where the logical name still equals the physical one |
