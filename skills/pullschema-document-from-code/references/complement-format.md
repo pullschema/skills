@@ -163,6 +163,15 @@ such as `tabelas`, `descricao`, `acao: preencher`) is still accepted everywhere 
 | `translations` | table, column, routine | no | `{"es": {"description": "…", "logical_name": "…"}}` — only languages the model publishes, never the base one; `logical_name` only for tables and columns. Machine translation: goes in where there is none or the existing one is machine-made, never over a person's |
 | `findings[].type` | root | yes | `implicit_fk` · `divergence` · `check_candidate` · `unused_column` · `secret` · `other` |
 
+Translations (`translations`): each text is the WHOLE field in that language, as it should end up —
+with `append`, send the whole resulting description, not only the new paragraph (when the old part
+already has a machine translation, keep its text and translate only the new paragraph); when the column
+has `values`, end the translated description with the translated values line, after a blank line
+("Valores aceptados: A = abierto; …" in Spanish, "Accepted values: …" in English), because the
+server writes that line only in the base language. Through the connector, `describe_tables` and
+`describe_routines` show the translations that already exist and who wrote them (`by`: `machine`
+can be replaced, `person` never is).
+
 The labelled lines are written in the model's base language: "Valores aceitos:", "Parâmetros:",
 "Retorna:", "Lê:", "Grava:" in Portuguese; "Accepted values:", "Parameters:", "Returns:", "Reads:",
 "Writes:" in English; "Valores aceptados:", "Parámetros:", "Devuelve:", "Lee:", "Escribe:" in Spanish.

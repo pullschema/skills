@@ -119,12 +119,16 @@ def traduzir(rel, args, alvo, objeto, ref, bloco, campos):
             k = chave_trad(objeto, ref, campo, lang)
             ex = rel.tr_idx.get(k)
             if ex is not None and norm(ex.get("value")) == norm(txt):
+                if campo == "description":
+                    rel.tr_ok.setdefault(chave_trad(objeto, ref, "description", ""), set()).add(lang)
                 continue
             if ex is not None and ex.get("source") != "ia":
                 rel.recusas.append((alvo, f"translation into {lang!r} reviewed by a person — not replaced; review it in Languages"))
                 continue
             rel.aplicados.append((alvo, "translation", f"[{lang}] " + ("logical name: " if campo == "logical_name" else "") + txt))
             rel.tr_idx[k] = {"value": txt, "source": "ia"}
+            if campo == "description":
+                rel.tr_ok.setdefault(chave_trad(objeto, ref, "description", ""), set()).add(lang)
             rel.traducoes_novas.append({"object": objeto, "ref": ref, "field": campo, "lang": lang, "value": txt})
 
 
@@ -237,6 +241,9 @@ class Relatorio:
         self.traducoes = set()
         self.traducoes_novas = []  # as traduções que o agente mandou e entram (source "ia")
         self.tr_idx = {}
+        self.tr_idx0 = {}
+        self.tr_ok = {}            # prefixo do objeto → idiomas cuja tradução da descrição o complemento renovou
+        self.trad_ref = {}
         self.areas = []          # as subject areas propostas (deltas), para a seção delas
 
     def md(self, d, comp, args, saida):
@@ -462,6 +469,7 @@ def aplicar_coluna(e, a, c, rel, args, trad):
         a["description"] = novo
         if ("attribute", e["physical_name"], a["physical_name"]) in trad:
             rel.traducoes.add(alvo)
+            rel.trad_ref[alvo] = ("attribute", {"table": e["physical_name"], "column": a["physical_name"]})
 
     nl = (c.get("nome_logico") or "").strip()
     if nl and nl != a.get("logical_name"):
@@ -883,6 +891,7 @@ def main():
         k = chave_trad(t.get("object"), t.get("ref") or {}, t.get("field"), t.get("lang"))
         if k is not None and "value" in t:
             rel.tr_idx[k] = {"value": t.get("value"), "source": t.get("source") or "humana"}
+    rel.tr_idx0 = dict(rel.tr_idx)
     trad = set()
     for t in d.get("translations") or []:
         if t.get("field") != "description":
@@ -926,6 +935,7 @@ def main():
             e["description_origin"] = origem_depois(antes, e["description"], e.get("description_origin"))
         if e["description"] != antes and ("entity", e["physical_name"]) in trad:
             rel.traducoes.add(nome)
+            rel.trad_ref[nome] = ("entity", {"table": e["physical_name"]})
         nl = (t.get("nome_logico") or "").strip()
         if nl and nl != e.get("logical_name"):
             if conf == "baixa" and not args.incluir_baixa:
@@ -994,6 +1004,7 @@ def main():
         if r.get("description") != antes_rot and \
                 ("routine", chave_rotina_trad(r.get("kind"), r.get("owner"), r.get("name"))) in trad:
             rel.traducoes.add(alvo)
+            rel.trad_ref[alvo] = ("routine", ref_r)
 
     # subject areas (versão 3): a tabela citada como "owner.tabela" ou só o nome
     def acha(n):
@@ -1008,6 +1019,15 @@ def main():
 
     if args.nome:
         d["model"]["name"] = args.nome[:120]
+
+    # fica para trás só a tradução de um idioma que o complemento NÃO renovou (entrou ou já era igual)
+    for alvo in list(rel.traducoes):
+        obj, ref = rel.trad_ref.get(alvo, (None, {}))
+        if obj is None:
+            continue
+        pref = chave_trad(obj, ref, "description", "")
+        if not any(k.startswith(pref) and k[len(pref):] not in rel.tr_ok.get(pref, set()) for k in rel.tr_idx0):
+            rel.traducoes.discard(alvo)
 
     # as traduções que entram ficam no arquivo, marcadas como de máquina (a segunda rodada as vê e não repete nada)
     for t in rel.traducoes_novas:
