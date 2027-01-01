@@ -2,7 +2,7 @@
 
 **The code knows what `status = 9` means. Now your data dictionary does too.**
 
-[Pull Schema](https://pullschema.com) models, documents and evolves Oracle, SQL
+[Pull Schema](https://pullschema.com/?utm_source=github) models, documents and evolves Oracle, SQL
 Server, MySQL, PostgreSQL, BigQuery and Snowflake databases in the browser —
 without ever connecting to them. This repository holds the Claude skills that
 work with it.
@@ -34,7 +34,7 @@ Reading works on every Pull Schema plan, including the free one; writing is part
 of the Professional plan (14-day trial on every new account).
 
 Disconnect at any time in Pull Schema under *My account › Tokens*.
-Guide: <https://pullschema.com/en/ajuda/conectar-um-agente>
+Guide: [pullschema.com/en/ajuda/conectar-um-agente](https://pullschema.com/en/ajuda/conectar-um-agente?utm_source=github)
 
 ## `pullschema-document-from-code` — document the database from the source code
 
@@ -77,10 +77,10 @@ Then just ask, for example: *"document these tables from the source code"*,
 dictionary matches the code"*.
 
 Step-by-step guide, in English, Portuguese and Spanish:
-<https://pullschema.com/en/ajuda/documentar-pelo-codigo>
+[pullschema.com/en/ajuda/documentar-pelo-codigo](https://pullschema.com/en/ajuda/documentar-pelo-codigo?utm_source=github)
 
 Use cases, with an example request for each, and the connector's tools:
-<https://pullschema.com/en/claude>
+[pullschema.com/en/claude](https://pullschema.com/en/claude?utm_source=github)
 
 The skills are written in English; Claude follows them in any conversation
 language and writes the documentation in the model's base language. Since
@@ -111,7 +111,7 @@ model.
   `https://pullschema.com/mcp` only when you use a Pull Schema tool, over HTTPS, with the OAuth token from your own sign-in. It
   receives the arguments of each call (a model id, table names, the
   documentation to write) — never your conversation. Privacy policy:
-  <https://pullschema.com/en/privacidade> (section 4-A).
+  [pullschema.com/en/privacidade](https://pullschema.com/en/privacidade?utm_source=github) (section 4-A).
 - **`pullschema-document-from-code`:** its scripts (`extract.py`, `apply.py`,
   Python standard library only) read and write local files; they make no
   network calls. Your source code never leaves your machine.
@@ -137,7 +137,7 @@ quando a coluna é preenchida, o que o nulo significa, dados pessoais (LGPD),
 FKs que o banco não declara. Nada do que o DBA escreveu é apagado, e cada frase
 aponta a linha do código que a prova. O código não passa pelo Pull Schema.
 
-Instalação e passo a passo: <https://pullschema.com/ajuda/documentar-pelo-codigo>
+Instalação e passo a passo: [pullschema.com/ajuda/documentar-pelo-codigo](https://pullschema.com/ajuda/documentar-pelo-codigo?utm_source=github)
 
 **O conector:** o plugin não o adiciona, para quem já o tem não ficar com dois. Se você já ligou o Pull Schema no claude.ai (Configurações › Conectores), o Claude Code entrado com a mesma conta já o tem. Senão, rode `claude mcp add --transport http pullschema https://pullschema.com/mcp`. Na primeira vez, você entra no Pull Schema pelo navegador e escolhe quais modelos o Claude alcança e se ele pode gravar documentação. Desconecte quando quiser em *Minha conta › Tokens*.
 
@@ -150,6 +150,6 @@ o token de escrita, que você mesmo cria no CI.
 
 ---
 
-A [e-Setorial Business Analytics](https://e-setorial.com.br) product — [pullschema.com](https://pullschema.com)
+A [e-Setorial Business Analytics](https://e-setorial.com.br) product — [pullschema.com](https://pullschema.com/?utm_source=github)
 
 MIT License · © Excelência Setorial
